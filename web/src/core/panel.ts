@@ -79,6 +79,7 @@ export function movimientos(db: BaseDatos, limite = 50): Movimiento[] {
     `SELECT o.id, o.fecha, o.descripcion, o.tipo,
             CASE
               WHEN o.tipo IN ('transferencia','pago_tarjeta') THEN -(SELECT MAX(importe) FROM asientos WHERE operacion_id = o.id)
+              WHEN o.tipo = 'ajuste' THEN (SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo'))
               WHEN o.tipo = 'ingreso' THEN (SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'activo')
               ELSE -(SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'gasto')
             END AS importe,

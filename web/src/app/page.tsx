@@ -1,35 +1,58 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { pedir } from '@/lib/base';
-import { aCentavos, diaMes, dinero, diasHasta, hoyAR } from '@/lib/formato';
-import type { Acciones } from '@/worker/base.worker';
+import { hoyAR } from '@/lib/formato';
+import { BOTON, BOTON_2, Tarjeta, fechaLarga } from '@/ui/comunes';
+import { Inicio } from '@/pantallas/Inicio';
+import { Movimientos } from '@/pantallas/Movimientos';
+import { Vencimientos } from '@/pantallas/Vencimientos';
+import { Cuentas } from '@/pantallas/Cuentas';
+import { HojaRegistrar } from '@/pantallas/HojaRegistrar';
+import { HojaCuenta } from '@/pantallas/HojaCuenta';
 
-type Panel = ReturnType<Acciones['panel']>;
-type Catalogo = ReturnType<Acciones['catalogo']>;
-const DIAS_HORIZONTE = 14;
+type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas';
+const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas' };
+const NAV: { p: Pantalla; icono: string; texto: string }[] = [
+  { p: 'inicio', icono: '🏠', texto: 'Inicio' },
+  { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
+  { p: 'vencimientos', icono: '📅', texto: 'Vencimientos' },
+  { p: 'cuentas', icono: '🏦', texto: 'Cuentas' },
+];
 
-export default function Inicio() {
+export default function App() {
   const [hoy] = useState(hoyAR);
   const [estado, setEstado] = useState<'cargando' | 'vacia' | 'lista' | 'error'>('cargando');
   const [error, setError] = useState('');
-  const [panel, setPanel] = useState<Panel>();
-  const [registrar, setRegistrar] = useState(false);
+  const [pantalla, setPantalla] = useState<Pantalla>('inicio');
+  const [version, setVersion] = useState(0);
+  const [hoja, setHoja] = useState<'registrar' | 'cuenta'>();
   const [aviso, setAviso] = useState('');
 
   const refrescar = useCallback(async () => {
     try {
       const { vacia } = await pedir('estado');
-      if (vacia) { setEstado('vacia'); return; }
-      setPanel(await pedir('panel', { hoy, dias: DIAS_HORIZONTE }));
-      setEstado('lista');
+      setEstado(vacia ? 'vacia' : 'lista');
+      setVersion((v) => v + 1);
     } catch (e) {
       const m = (e as Error).message;
       setError(m === 'OTRA_PESTANA' ? 'Cuentas Claras ya está abierta en otra pestaña. Cerrala y recargá esta.' : m);
       setEstado('error');
     }
-  }, [hoy]);
+  }, []);
 
   useEffect(() => { refrescar(); }, [refrescar]);
+
+  // La pantalla queda en la dirección (#movimientos) para que recargar o "atrás" no te saque de donde estabas.
+  useEffect(() => {
+    const leer = () => {
+      const h = location.hash.slice(1) as Pantalla;
+      setPantalla(h in TITULOS ? h : 'inicio');
+    };
+    leer();
+    window.addEventListener('hashchange', leer);
+    return () => window.removeEventListener('hashchange', leer);
+  }, []);
+  const irA = (p: Pantalla) => { location.hash = p === 'inicio' ? '' : p; setPantalla(p); window.scrollTo(0, 0); };
 
   useEffect(() => {
     if (!aviso) return;
@@ -37,11 +60,20 @@ export default function Inicio() {
     return () => clearTimeout(t);
   }, [aviso]);
 
+  const cambio = (texto: string) => { setHoja(undefined); setAviso(texto); refrescar(); };
+
+  async function empezarDeCero() {
+    if (!window.confirm('Se borran TODAS tus cuentas, movimientos y vencimientos de este dispositivo. No se puede deshacer. ¿Seguro?')) return;
+    await pedir('reiniciar');
+    irA('inicio');
+    cambio('Listo: empezás de cero');
+  }
+
   return (
-    <div className="mx-auto min-h-screen max-w-[420px] pb-28">
+    <div className="mx-auto min-h-screen max-w-[420px] pb-32">
       <header className="px-5 pb-1 pt-5">
         <p className="text-[13px] text-tenue">{fechaLarga(hoy)}</p>
-        <h1 className="font-serif text-2xl font-semibold text-tinta">Tu mes</h1>
+        <h1 className="font-serif text-2xl font-semibold text-tinta">{estado === 'lista' ? TITULOS[pantalla] : 'Cuentas Claras'}</h1>
       </header>
 
       <main className="px-4">
@@ -52,31 +84,39 @@ export default function Inicio() {
             <div className="py-4 text-center">
               <div className="text-4xl">👋</div>
               <h2 className="mt-2 font-serif text-xl font-semibold text-tinta">Empecemos</h2>
-              <p className="mt-1 text-sm text-tenue">Tus datos se guardan solo en este dispositivo. Nunca te vamos a pedir tu clave fiscal ni la de tu banco.</p>
-              <button className="mt-4 min-h-11 rounded-xl bg-tinta px-4 font-semibold text-papel"
-                onClick={async () => { await pedir('cargarEjemplo'); setAviso('Cargamos datos de ejemplo (ficticios)'); refrescar(); }}>
+              <p className="mt-1 text-sm text-tenue">Cargá tus cuentas, billeteras y tarjetas con lo que tenés hoy. Tus datos se guardan solo en este dispositivo y nunca te vamos a pedir tu clave fiscal ni la de tu banco.</p>
+              <button type="button" className={`${BOTON} mt-4 w-full`} onClick={() => setHoja('cuenta')}>Cargar mi primera cuenta</button>
+              <button type="button" className={`${BOTON_2} mt-2 w-full`}
+                onClick={async () => { await pedir('cargarEjemplo'); cambio('Cargamos datos de ejemplo (ficticios). Podés borrarlos desde Cuentas.'); }}>
                 Ver con datos de ejemplo
               </button>
-              <p className="mt-3 text-xs text-tenue">La carga de tus propias cuentas llega en el próximo paso.</p>
             </div>
           </Tarjeta>
         )}
-        {estado === 'lista' && panel && <Contenido panel={panel} hoy={hoy} />}
+        {estado === 'lista' && (
+          <>
+            {pantalla === 'inicio' && <Inicio hoy={hoy} version={version} irA={irA} />}
+            {pantalla === 'movimientos' && <Movimientos version={version} alCambiar={cambio} />}
+            {pantalla === 'vencimientos' && <Vencimientos hoy={hoy} version={version} alCambiar={cambio} />}
+            {pantalla === 'cuentas' && <Cuentas hoy={hoy} version={version} alAgregar={() => setHoja('cuenta')} alReiniciar={empezarDeCero} />}
+          </>
+        )}
+        <p className="mt-6 px-2 text-center text-[11px] text-tenue">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>
       </main>
 
       {estado === 'lista' && (
-        <nav className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[420px] justify-center border-t border-linea bg-superficie pb-[calc(10px+env(safe-area-inset-bottom))] pt-2.5">
-          <button aria-label="Registrar un gasto" onClick={() => setRegistrar(true)}
-            className="flex min-h-12 items-center gap-2 rounded-2xl bg-tinta px-6 font-semibold text-papel shadow-lg">
-            <span className="text-xl leading-none">＋</span> Registrar gasto
-          </button>
+        <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-[420px] grid-cols-5 items-end border-t border-linea bg-superficie px-1 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1.5">
+          {NAV.slice(0, 2).map((n) => <BotonNav key={n.p} {...n} activo={pantalla === n.p} alTocar={() => irA(n.p)} />)}
+          <div className="flex justify-center">
+            <button type="button" aria-label="Registrar un movimiento" onClick={() => setHoja('registrar')}
+              className="-mt-6 grid size-14 place-items-center rounded-2xl bg-tinta text-3xl leading-none text-papel shadow-lg">＋</button>
+          </div>
+          {NAV.slice(2).map((n) => <BotonNav key={n.p} {...n} activo={pantalla === n.p} alTocar={() => irA(n.p)} />)}
         </nav>
       )}
 
-      {registrar && (
-        <HojaRegistrar hoy={hoy} alCerrar={() => setRegistrar(false)}
-          alGuardar={(texto) => { setRegistrar(false); setAviso(texto); refrescar(); }} />
-      )}
+      {hoja === 'registrar' && <HojaRegistrar hoy={hoy} alCerrar={() => setHoja(undefined)} alGuardar={cambio} />}
+      {hoja === 'cuenta' && <HojaCuenta hoy={hoy} alCerrar={() => setHoja(undefined)} alGuardar={cambio} />}
 
       <div role="status" className={`fixed inset-x-4 bottom-24 z-40 mx-auto max-w-[388px] rounded-xl bg-tinta px-4 py-3 text-sm text-papel transition ${aviso ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         {aviso}
@@ -85,156 +125,12 @@ export default function Inicio() {
   );
 }
 
-function Contenido({ panel, hoy }: { panel: Panel; hoy: string }) {
-  const d = panel.disponible;
-  const maxCat = Math.max(1, ...panel.gastosMes.map((c) => c.total));
-  const vencimientos = [
-    ...d.compromisos.map((c) => ({ clave: c.id, icono: c.icono ?? '📅', nombre: c.nombre, detalle: c.recurrencia ? 'Todos los meses' : 'Única vez', vence: c.vence, importe: c.importe })),
-    ...panel.proximos.filter((c) => !d.compromisos.some((x) => x.id === c.id))
-      .map((c) => ({ clave: c.id, icono: c.icono ?? '📅', nombre: c.nombre, detalle: c.recurrencia ? 'Todos los meses' : 'Única vez', vence: c.vence, importe: c.importe })),
-    ...d.tarjetas.map((t) => ({ clave: t.tarjetaId, icono: '💳', nombre: `Resumen ${t.nombre}`, detalle: `Cerró el ${diaMes(t.cierre)}`, vence: t.vence, importe: t.importe })),
-  ].sort((a, b) => a.vence.localeCompare(b.vence)).slice(0, 5);
-
+function BotonNav({ icono, texto, activo, alTocar }: { icono: string; texto: string; activo: boolean; alTocar: () => void }) {
   return (
-    <>
-      <Tarjeta>
-        <p className="text-sm text-tenue">Disponible real</p>
-        <p className={`num my-1 font-serif text-[40px] font-semibold leading-tight ${d.disponible < 0 ? 'text-alerta' : 'text-tinta'}`}>{dinero(d.disponible)}</p>
-        <p className="text-[13px] text-tenue">después de pagar lo que vence hasta el {diaMes(d.horizonte)}</p>
-        <dl className="num mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-t border-dashed border-linea pt-3 text-sm">
-          <dt>Saldos en tus cuentas</dt><dd className="text-right">{dinero(d.totalSaldos)}</dd>
-          {d.compromisos.map((c) => (<Fila key={c.id} izq={`− ${c.nombre} (${diaMes(c.vence)})`} der={dinero(-c.importe)} />))}
-          {d.tarjetas.map((t) => (<Fila key={t.tarjetaId} izq={`− Resumen ${t.nombre} (${diaMes(t.vence)})`} der={dinero(-t.importe)} />))}
-          <dt className="font-bold text-tinta">Disponible real</dt><dd className="text-right font-bold text-tinta">{dinero(d.disponible)}</dd>
-        </dl>
-      </Tarjeta>
-
-      <Tarjeta titulo="Próximos vencimientos">
-        {vencimientos.length === 0 && <p className="text-sm text-tenue">No tenés vencimientos cargados.</p>}
-        {vencimientos.map((v) => {
-          const dias = diasHasta(hoy, v.vence);
-          const tono = dias < 0 ? 'bg-alerta-suave text-alerta' : dias <= 5 ? 'bg-atencion-suave text-atencion' : 'bg-suave text-tinta';
-          return (
-            <div key={v.clave + v.vence} className="flex items-center gap-3 border-b border-linea py-2.5 last:border-0">
-              <Icono>{v.icono}</Icono>
-              <div className="min-w-0 flex-1"><p className="truncate font-semibold">{v.nombre}</p><p className="text-[12.5px] text-tenue">{v.detalle}</p></div>
-              <div className="text-right">
-                <p className="num font-semibold">{dinero(v.importe)}</p>
-                <span className={`inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${tono}`}>
-                  {dias < 0 ? `⚠ Venció hace ${-dias} ${-dias === 1 ? 'día' : 'días'}` : dias === 0 ? '⏰ Vence hoy' : dias === 1 ? '⏰ Vence mañana' : `${dias <= 5 ? '⏰ ' : ''}Vence en ${dias} días`}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </Tarjeta>
-
-      <Tarjeta titulo="Tarjetas">
-        <div className="flex items-center gap-3">
-          <Icono>💳</Icono>
-          <div className="flex-1"><p className="font-semibold">Deuda total en tarjetas</p><p className="text-[12.5px] text-tenue">incluye {panel.tarjetas.cuotasFuturas.length} cuotas que todavía no entraron en un resumen</p></div>
-          <p className="num font-semibold">{dinero(panel.tarjetas.deuda)}</p>
-        </div>
-      </Tarjeta>
-
-      <Tarjeta titulo={`Gastos de ${new Intl.DateTimeFormat('es-AR', { month: 'long', timeZone: 'UTC' }).format(new Date(hoy + 'T00:00:00Z'))}`}>
-        {panel.gastosMes.length === 0 && <p className="text-sm text-tenue">Todavía no registraste gastos este mes.</p>}
-        {panel.gastosMes.map((c) => (
-          <div key={c.id} className="grid grid-cols-[130px_1fr_auto] items-center gap-2.5 py-1.5 text-sm">
-            <span className="truncate">{c.icono} {c.nombre}</span>
-            <div className="h-2 overflow-hidden rounded-full bg-linea"><i className="block h-full rounded-full bg-tinta" style={{ width: `${(c.total / maxCat) * 100}%` }} /></div>
-            <span className="num">{dinero(c.total)}</span>
-          </div>
-        ))}
-      </Tarjeta>
-    </>
+    <button type="button" onClick={alTocar} aria-current={activo ? 'page' : undefined}
+      className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-[11px] font-semibold ${activo ? 'text-tinta' : 'text-tenue'}`}>
+      <span className={`text-xl leading-none ${activo ? '' : 'opacity-60 grayscale'}`}>{icono}</span>
+      {texto}
+    </button>
   );
-}
-
-function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar: () => void; alGuardar: (texto: string) => void }) {
-  const [catalogo, setCatalogo] = useState<Catalogo>();
-  const [importe, setImporte] = useState('');
-  const [categoriaId, setCategoriaId] = useState('');
-  const [cuentaId, setCuentaId] = useState('');
-  const [fecha, setFecha] = useState(hoy);
-  const [descripcion, setDescripcion] = useState('');
-  const [error, setError] = useState('');
-  const [guardando, setGuardando] = useState(false);
-
-  useEffect(() => {
-    pedir('catalogo').then((c) => {
-      setCatalogo(c);
-      setCategoriaId(String(c.categoriasGasto[0]?.id ?? ''));
-      setCuentaId(String(c.medios[0]?.id ?? ''));
-    });
-  }, []);
-
-  async function guardar(e: React.FormEvent) {
-    e.preventDefault();
-    const centavos = aCentavos(importe);
-    if (!centavos) { setError('Escribí un importe válido, por ejemplo 18.900'); return; }
-    setGuardando(true);
-    try {
-      await pedir('registrarGasto', { fecha, importe: centavos, categoriaId, cuentaId, descripcion });
-      alGuardar(`Gasto guardado: ${dinero(centavos)}`);
-    } catch (err) {
-      setError((err as Error).message);
-      setGuardando(false);
-    }
-  }
-
-  const campo = 'w-full rounded-xl border border-linea bg-superficie px-3 py-3 text-base';
-  return (
-    <>
-      <div className="fixed inset-0 z-30 bg-black/45" onClick={alCerrar} />
-      <form role="dialog" aria-label="Registrar gasto" onSubmit={guardar}
-        className="fixed inset-x-0 bottom-0 z-31 mx-auto max-h-[88vh] max-w-[420px] overflow-auto rounded-t-3xl bg-papel px-5 pb-8 pt-3">
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-linea" />
-        <h2 className="mb-3 font-serif text-[22px] font-semibold text-tinta">Registrar gasto</h2>
-        <label className="mb-3 block text-sm">Importe
-          <input className={`${campo} num mt-1 text-2xl`} inputMode="decimal" placeholder="$ 0" autoFocus value={importe} onChange={(e) => setImporte(e.target.value)} />
-        </label>
-        <label className="mb-3 block text-sm">Categoría
-          <select className={`${campo} mt-1`} value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
-            {catalogo?.categoriasGasto.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.icono ?? '')} {String(c.nombre)}</option>)}
-          </select>
-        </label>
-        <label className="mb-3 block text-sm">Con qué pagaste
-          <select className={`${campo} mt-1`} value={cuentaId} onChange={(e) => setCuentaId(e.target.value)}>
-            {catalogo?.medios.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.nombre)}</option>)}
-          </select>
-        </label>
-        <div className="mb-3 grid grid-cols-2 gap-3">
-          <label className="block text-sm">Fecha<input type="date" className={`${campo} mt-1`} value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} /></label>
-          <label className="block text-sm">Detalle<input className={`${campo} mt-1`} placeholder="Ej.: YPF" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} /></label>
-        </div>
-        {error && <p className="mb-3 rounded-xl bg-alerta-suave px-3 py-2 text-sm text-alerta">{error}</p>}
-        <div className="flex gap-2">
-          <button disabled={guardando} className="min-h-11 flex-1 rounded-xl bg-tinta font-semibold text-papel disabled:opacity-60">{guardando ? 'Guardando…' : 'Guardar'}</button>
-          <button type="button" onClick={alCerrar} className="min-h-11 rounded-xl border border-linea bg-superficie px-4 font-semibold">Cancelar</button>
-        </div>
-      </form>
-    </>
-  );
-}
-
-function Tarjeta({ titulo, children }: { titulo?: string; children: React.ReactNode }) {
-  return (
-    <section className="my-3 rounded-[18px] border border-linea bg-superficie p-4 shadow-[0_1px_2px_rgba(20,52,43,.06),0_4px_14px_rgba(20,52,43,.06)]">
-      {titulo && <h2 className="mb-2.5 text-[13px] font-semibold uppercase tracking-wide text-tenue first-letter:uppercase">{titulo}</h2>}
-      {children}
-    </section>
-  );
-}
-
-function Fila({ izq, der }: { izq: string; der: string }) {
-  return (<><dt className="text-tenue">{izq}</dt><dd className="text-right text-tenue">{der}</dd></>);
-}
-
-function Icono({ children }: { children: React.ReactNode }) {
-  return <div className="grid size-[38px] flex-none place-items-center rounded-xl bg-suave text-lg">{children}</div>;
-}
-
-function fechaLarga(f: string) {
-  return new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(f + 'T00:00:00Z'));
 }

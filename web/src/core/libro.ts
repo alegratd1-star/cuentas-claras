@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { BaseDatos } from './db';
-import { esFechaISO, type FechaISO } from './fechas';
+import { armar, esFechaISO, partes, type FechaISO } from './fechas';
 import { cierreParaFecha } from './tarjetas';
 
 export class ErrorContable extends Error {
@@ -212,13 +212,29 @@ export function anularOperacion(db: BaseDatos, operacionId: string): void {
     const op = db.una('SELECT * FROM operaciones WHERE id = ?', [operacionId]);
     if (!op) throw new ErrorContable('La operación no existe');
     const asientos = db.todas('SELECT cuenta_id, importe FROM asientos WHERE operacion_id = ?', [operacionId]);
-    db.ejecutar('UPDATE compromisos SET estado = \'pendiente\', operacion_id = NULL WHERE operacion_id = ?', [operacionId]);
+    // Si pagaba un vencimiento: vuelve a quedar pendiente y se quita el del mes siguiente que había generado el pago.
+    const pagado = db.una<{ id: string; nombre: string; vence: string; recurrencia: string | null }>(
+      'SELECT id, nombre, vence, recurrencia FROM compromisos WHERE operacion_id = ?', [operacionId]);
+    if (pagado) {
+      db.ejecutar("UPDATE compromisos SET estado = 'pendiente', operacion_id = NULL WHERE id = ?", [pagado.id]);
+      if (pagado.recurrencia === 'mensual') {
+        db.ejecutar(`DELETE FROM compromisos WHERE rowid = (SELECT rowid FROM compromisos
+          WHERE estado = 'pendiente' AND recurrencia = 'mensual' AND nombre = ? AND vence = ? AND id <> ? LIMIT 1)`,
+          [pagado.nombre, siguienteVencimiento(pagado.vence), pagado.id]);
+      }
+    }
     db.ejecutar('DELETE FROM operaciones WHERE id = ?', [operacionId]);
     auditar(db, 'anular_operacion', { operacion: op, asientos });
   });
 }
 
 /* ---------- Compromisos (vencimientos) ---------- */
+
+/** Mismo día del mes siguiente (o el último día, si ese mes es más corto). */
+function siguienteVencimiento(vence: FechaISO): FechaISO {
+  const { anio, mes, dia } = partes(vence);
+  return armar(anio, mes + 1, dia);
+}
 
 const esquemaCompromiso = z.object({
   nombre: z.string().trim().min(1), importe: centavos, vence: fecha,
@@ -237,6 +253,17 @@ export function crearCompromiso(db: BaseDatos, datos: z.input<typeof esquemaComp
   return compromisoId;
 }
 
+/** Quita un vencimiento pendiente (por ejemplo, uno que se cargó por error). Los pagados no se tocan. */
+export function borrarCompromiso(db: BaseDatos, compromisoId: string): void {
+  db.transaccion(() => {
+    const c = db.una<{ estado: string }>('SELECT * FROM compromisos WHERE id = ?', [compromisoId]);
+    if (!c) throw new ErrorContable('El vencimiento no existe');
+    if (c.estado !== 'pendiente') throw new ErrorContable('Un vencimiento pagado no se borra: anulá el pago desde Movimientos');
+    db.ejecutar('DELETE FROM compromisos WHERE id = ?', [compromisoId]);
+    auditar(db, 'borrar_compromiso', c);
+  });
+}
+
 /** Marca un vencimiento como pagado: registra el gasto y, si es mensual, crea el del mes siguiente. */
 export function pagarCompromiso(db: BaseDatos, compromisoId: string, pago: { fecha: FechaISO; cuentaId?: string; importe?: number }): string {
   const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null }>(
@@ -252,11 +279,7 @@ export function pagarCompromiso(db: BaseDatos, compromisoId: string, pago: { fec
     });
     db.ejecutar("UPDATE compromisos SET estado = 'pagado', operacion_id = ? WHERE id = ?", [operacionId, compromisoId]);
     if (c.recurrencia === 'mensual') {
-      const [y, m, d] = c.vence.split('-').map(Number);
-      const siguiente = new Date(Date.UTC(y, m, 1));
-      const dim = new Date(Date.UTC(siguiente.getUTCFullYear(), siguiente.getUTCMonth() + 1, 0)).getUTCDate();
-      const vence = `${siguiente.getUTCFullYear()}-${String(siguiente.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, dim)).padStart(2, '0')}`;
-      crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence, categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono });
+      crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguienteVencimiento(c.vence), categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono });
     }
   });
   return operacionId;

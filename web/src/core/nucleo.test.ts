@@ -111,9 +111,9 @@ describe('disponible real', () => {
     expect(compromisosPendientes(db).filter((x) => x.nombre === 'Alquiler').map((x) => x.vence)).toEqual(['2027-01-01']);
     expect(saldosPorCuenta(db).find((s) => s.id === 'galicia')?.saldo).toBe($(620000 - 230000));
 
-    // Anular el pago deja el vencimiento pendiente otra vez.
+    // Anular el pago deja el vencimiento pendiente otra vez y quita el del mes siguiente que había generado.
     anularOperacion(db, opId);
-    expect(compromisosPendientes(db).filter((x) => x.nombre === 'Alquiler').map((x) => x.vence)).toEqual(['2026-12-01', '2027-01-01']);
+    expect(compromisosPendientes(db).filter((x) => x.nombre === 'Alquiler').map((x) => x.vence)).toEqual(['2026-12-01']);
     expect(sumaGlobal(db)).toBe(0);
   });
 });

@@ -5,8 +5,13 @@ import { adaptarOo1, type BaseDatos } from '@/core/db';
 import { migrar } from '@/core/esquema';
 import { sembrarCategorias } from '@/core/plan-de-cuentas';
 import { cargarEjemplo } from '@/core/ejemplo';
-import { registrarGasto, ErrorContable } from '@/core/libro';
+import {
+  anularOperacion, borrarCompromiso, crearCompromiso, ErrorContable, pagarCompromiso, registrarCompraEnCuotas,
+  registrarGasto, registrarIngreso, registrarTransferencia,
+} from '@/core/libro';
+import { altaCuenta, reiniciar, type DatosAlta } from '@/core/alta';
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
+import { deudaTotal } from '@/core/tarjetas';
 import { sumarDias, type FechaISO } from '@/core/fechas';
 
 let db: BaseDatos | undefined;
@@ -45,6 +50,12 @@ async function abrirUnaVez(): Promise<BaseDatos> {
   return db;
 }
 
+type Item = { id: string; nombre: string; icono: string | null; subtipo: string | null };
+export type CompromisoPendiente = {
+  id: string; nombre: string; importe: number; vence: string; icono: string | null;
+  recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null;
+};
+
 const acciones = {
   estado(b: BaseDatos) {
     const n = b.una<{ n: number }>("SELECT COUNT(*) AS n FROM cuentas WHERE tipo IN ('activo','pasivo')")!.n;
@@ -66,16 +77,58 @@ const acciones = {
     };
   },
   catalogo(b: BaseDatos) {
+    const cuentas = b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 0 AND moneda = 'ARS' ORDER BY tipo, nombre");
     return {
-      categoriasGasto: b.todas("SELECT id, nombre, icono FROM cuentas WHERE tipo = 'gasto' AND archivada = 0 ORDER BY nombre"),
-      medios: b.todas("SELECT id, nombre, subtipo FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 0 ORDER BY tipo, nombre"),
+      categoriasGasto: b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo = 'gasto' AND archivada = 0 ORDER BY nombre"),
+      categoriasIngreso: b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo = 'ingreso' AND archivada = 0 ORDER BY nombre"),
+      medios: cuentas,
+      liquidas: cuentas.filter((c) => c.subtipo !== 'tarjeta'),
+      tarjetas: cuentas.filter((c) => c.subtipo === 'tarjeta'),
     };
   },
+  /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). */
+  cuentas(b: BaseDatos, p: { hoy: FechaISO }) {
+    return saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo }));
+  },
   movimientos(b: BaseDatos, p: { limite?: number }) {
-    return movimientos(b, p?.limite ?? 50);
+    return movimientos(b, p?.limite ?? 200);
+  },
+  compromisos(b: BaseDatos) {
+    return b.todas<CompromisoPendiente>(
+      "SELECT id, nombre, importe, vence, icono, recurrencia, categoria_id, cuenta_pago_id FROM compromisos WHERE estado = 'pendiente' ORDER BY vence");
+  },
+  altaCuenta(b: BaseDatos, p: { datos: DatosAlta; hoy: FechaISO }) {
+    return altaCuenta(b, p.datos, p.hoy);
   },
   registrarGasto(b: BaseDatos, p: Parameters<typeof registrarGasto>[1]) {
     return registrarGasto(b, p);
+  },
+  registrarIngreso(b: BaseDatos, p: Parameters<typeof registrarIngreso>[1]) {
+    return registrarIngreso(b, p);
+  },
+  registrarTransferencia(b: BaseDatos, p: Parameters<typeof registrarTransferencia>[1]) {
+    return registrarTransferencia(b, p);
+  },
+  registrarCompraEnCuotas(b: BaseDatos, p: Parameters<typeof registrarCompraEnCuotas>[1]) {
+    return registrarCompraEnCuotas(b, p);
+  },
+  anularOperacion(b: BaseDatos, p: { id: string }) {
+    anularOperacion(b, p.id);
+    return true;
+  },
+  crearCompromiso(b: BaseDatos, p: Parameters<typeof crearCompromiso>[1]) {
+    return crearCompromiso(b, p);
+  },
+  pagarCompromiso(b: BaseDatos, p: { id: string; fecha: FechaISO; cuentaId: string; importe?: number }) {
+    return pagarCompromiso(b, p.id, { fecha: p.fecha, cuentaId: p.cuentaId, importe: p.importe });
+  },
+  borrarCompromiso(b: BaseDatos, p: { id: string }) {
+    borrarCompromiso(b, p.id);
+    return true;
+  },
+  reiniciar(b: BaseDatos) {
+    reiniciar(b);
+    return true;
   },
 };
 
