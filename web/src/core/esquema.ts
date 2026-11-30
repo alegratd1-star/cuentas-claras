@@ -2,7 +2,7 @@ import type { BaseDatos } from './db';
 
 // Importes SIEMPRE en centavos enteros. Convención de signos de la partida doble:
 // débito = positivo, crédito = negativo. La suma de los asientos de cada operación es 0.
-export const VERSION_ESQUEMA = 1;
+export const VERSION_ESQUEMA = 2;
 
 const SQL_V1 = `
 CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
@@ -68,6 +68,15 @@ CREATE TABLE IF NOT EXISTS auditoria (
 );
 `;
 
+// v2: bandeja de revisión. Lo cargado por texto o voz, o en "Otros gastos", queda para revisar.
+const SQL_V2 = `
+ALTER TABLE operaciones ADD COLUMN revisada INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX IF NOT EXISTS op_revisada ON operaciones(revisada);
+`;
+
+/** Cada migración se aplica una sola vez y en orden; nunca se borran datos. */
+const MIGRACIONES: [number, string][] = [[1, SQL_V1], [2, SQL_V2]];
+
 export function migrar(db: BaseDatos): void {
   db.ejecutar('PRAGMA foreign_keys = ON');
   const tieneMeta = db.una<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='meta'");
@@ -76,7 +85,10 @@ export function migrar(db: BaseDatos): void {
     : 0;
   if (actual >= VERSION_ESQUEMA) return;
   db.transaccion(() => {
-    db.ejecutar(SQL_V1);
-    db.ejecutar("INSERT OR REPLACE INTO meta(clave, valor) VALUES ('version_esquema', ?)", [String(VERSION_ESQUEMA)]);
+    for (const [version, sql] of MIGRACIONES) {
+      if (version <= actual) continue;
+      db.ejecutar(sql);
+      db.ejecutar("INSERT OR REPLACE INTO meta(clave, valor) VALUES ('version_esquema', ?)", [String(version)]);
+    }
   });
 }

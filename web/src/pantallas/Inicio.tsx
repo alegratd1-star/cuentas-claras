@@ -9,7 +9,7 @@ import { COLOR_SEMAFORO } from './Monotributo';
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
-export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente') => void }) {
+export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -35,7 +35,22 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
           {d.tarjetas.map((t) => (<Fila key={t.tarjetaId} izq={`− Resumen ${t.nombre} (${diaMes(t.vence)})`} der={dinero(-t.importe)} />))}
           <dt className="font-bold text-tinta">Disponible real</dt><dd className="text-right font-bold text-tinta">{dinero(d.disponible)}</dd>
         </dl>
+        {panel.proyeccion.diasRestantes > 0 && (
+          <p className="mt-3 rounded-xl bg-suave px-3 py-2 text-[13px] text-tenue">
+            📈 Si seguís gastando como hasta ahora (unos {dinero(panel.proyeccion.gastoDiario)} por día de tus cuentas), llegarías a fin de mes con
+            {' '}<b className={`num ${panel.proyeccion.estimado < 0 ? 'text-alerta' : 'text-tinta'}`}>{dinero(panel.proyeccion.estimado)}</b>. Es una estimación.
+          </p>
+        )}
       </Tarjeta>
+
+      {panel.porRevisar > 0 && (
+        <button type="button" onClick={() => irA('movimientos')}
+          className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-atencion bg-atencion-suave px-4 py-3 text-left text-atencion">
+          <span className="text-lg">📝</span>
+          <span className="flex-1 text-sm font-semibold">Tenés {panel.porRevisar} {panel.porRevisar === 1 ? 'movimiento' : 'movimientos'} para revisar</span>
+          <span aria-hidden>›</span>
+        </button>
+      )}
 
       <button type="button" onClick={() => irA('asistente')}
         className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left text-tenue">

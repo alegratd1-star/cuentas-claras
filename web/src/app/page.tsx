@@ -11,9 +11,10 @@ import { HojaRegistrar } from '@/pantallas/HojaRegistrar';
 import { HojaCuenta } from '@/pantallas/HojaCuenta';
 import { Monotributo } from '@/pantallas/Monotributo';
 import { Asistente } from '@/pantallas/Asistente';
+import { Resumen } from '@/pantallas/Resumen';
 
-type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente';
-const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar' };
+type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen';
+const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes' };
 const NAV: { p: Pantalla; icono: string; texto: string }[] = [
   { p: 'inicio', icono: '🏠', texto: 'Inicio' },
   { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
@@ -29,10 +30,15 @@ export default function App() {
   const [version, setVersion] = useState(0);
   const [hoja, setHoja] = useState<'registrar' | 'cuenta'>();
   const [aviso, setAviso] = useState('');
+  const [respaldo, setRespaldo] = useState<{ fecha: string; cuentas: number; operaciones: number } | null>(null);
+
+  // Pide al navegador que no borre los datos de la app por falta de espacio (en la app instalada suele concederlo).
+  useEffect(() => { navigator.storage?.persist?.().catch(() => {}); }, []);
 
   const refrescar = useCallback(async () => {
     try {
-      const { vacia } = await pedir('estado');
+      const { vacia, respaldo } = await pedir('estado');
+      setRespaldo(respaldo);
       setEstado(vacia ? 'vacia' : 'lista');
       setVersion((v) => v + 1);
     } catch (e) {
@@ -77,8 +83,8 @@ export default function App() {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-[420px] pb-32">
-      <header className="px-5 pb-1 pt-5">
+    <div className="mx-auto min-h-screen max-w-[420px] pb-32 print:max-w-none print:pb-0">
+      <header className="px-5 pb-1 pt-5 print:hidden">
         <p className="text-[13px] text-tenue">{fechaLarga(hoy)}</p>
         <h1 className="font-serif text-2xl font-semibold text-tinta">{estado === 'lista' ? TITULOS[pantalla] : 'Cuentas Claras'}</h1>
       </header>
@@ -86,6 +92,24 @@ export default function App() {
       <main className="px-4">
         {estado === 'cargando' && <Tarjeta><p className="animate-pulse text-tenue">Abriendo tus datos…</p></Tarjeta>}
         {estado === 'error' && <Tarjeta><p className="text-alerta">{error}</p></Tarjeta>}
+        {estado === 'vacia' && respaldo && (
+          <Tarjeta>
+            <div className="py-2 text-center">
+              <div className="text-3xl">🛟</div>
+              <h2 className="mt-1 font-serif text-xl font-semibold text-tinta">Encontramos una copia de tus datos</h2>
+              <p className="mt-1 text-sm text-tenue">
+                Tus datos no aparecen, pero hay una copia automática del {new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(respaldo.fecha))}
+                {' '}con {respaldo.cuentas} {respaldo.cuentas === 1 ? 'cuenta' : 'cuentas'} y {respaldo.operaciones} {respaldo.operaciones === 1 ? 'movimiento' : 'movimientos'}.
+              </p>
+              <button type="button" className={`${BOTON} mt-3 w-full`}
+                onClick={async () => {
+                  try { await pedir('recuperarRespaldo'); cambio('Recuperamos tus datos'); } catch (e) { setError((e as Error).message); setEstado('error'); }
+                }}>
+                Recuperar mis datos
+              </button>
+            </div>
+          </Tarjeta>
+        )}
         {estado === 'vacia' && (
           <Tarjeta>
             <div className="py-4 text-center">
@@ -108,13 +132,14 @@ export default function App() {
             {pantalla === 'cuentas' && <Cuentas hoy={hoy} version={version} alAgregar={() => setHoja('cuenta')} alReiniciar={empezarDeCero} alCambiar={cambio} />}
             {pantalla === 'monotributo' && <Monotributo hoy={hoy} version={version} alCambiar={cambio} />}
             {pantalla === 'asistente' && <Asistente hoy={hoy} version={version} />}
+            {pantalla === 'resumen' && <Resumen hoy={hoy} />}
           </>
         )}
-        <p className="mt-6 px-2 text-center text-[11px] text-tenue">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>
+        <p className="mt-6 px-2 text-center text-[11px] text-tenue print:hidden">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>
       </main>
 
       {estado === 'lista' && (
-        <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-[420px] grid-cols-5 items-end border-t border-linea bg-superficie px-1 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1.5">
+        <nav aria-label="Secciones" className="print:hidden fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-[420px] grid-cols-5 items-end border-t border-linea bg-superficie px-1 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1.5">
           {NAV.slice(0, 2).map((n) => <BotonNav key={n.p} {...n} activo={pantalla === n.p} alTocar={() => irA(n.p)} />)}
           <div className="flex justify-center">
             <button type="button" aria-label="Registrar un movimiento" onClick={() => setHoja('registrar')}

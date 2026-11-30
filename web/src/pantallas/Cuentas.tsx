@@ -8,7 +8,7 @@ import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector,
 type Datos = ReturnType<Acciones['cuentas']>;
 type Cuenta = Datos['activas'][number];
 
-const ICONO: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', inversion: '📈' };
+const ICONO: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', inversion: '📈', prestamo: '🤝', deuda: '🤝' };
 const SUBTIPO: Record<string, string> = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', inversion: 'Inversión' };
 
 export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
@@ -23,6 +23,7 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   if (!datos) return <Cargando />;
   const liquidas = datos.activas.filter((c) => c.tipo === 'activo');
   const tarjetas = datos.activas.filter((c) => c.subtipo === 'tarjeta');
+  const prestamos = datos.activas.filter((c) => c.subtipo === 'prestamo' || c.subtipo === 'deuda');
   const agregar = <button type="button" onClick={alAgregar} className="text-sm font-semibold text-positivo">＋ Agregar</button>;
   const listo = (t: string) => { setEditando(undefined); setCuotas(false); alCambiar(t); };
 
@@ -45,6 +46,13 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
           <button type="button" onClick={() => setCuotas(true)} className={`${BOTON_2} mt-2 w-full text-sm`}>Cargar cuotas que ya venías pagando</button>
         )}
       </Tarjeta>
+
+      {prestamos.length > 0 && (
+        <Tarjeta titulo="Préstamos y deudas">
+          {prestamos.map((c) => <FilaCuenta key={c.id} c={c} detalle="Lo que debés hoy" alTocar={() => setEditando(c)} />)}
+          <p className="mt-2 text-xs text-tenue">Las cuotas se pagan desde Registrar → Entre cuentas, eligiendo el préstamo como destino. Si la cuota incluye intereses, registralos aparte como gasto.</p>
+        </Tarjeta>
+      )}
 
       {datos.archivadas.length > 0 && (
         <Tarjeta titulo="Archivadas">
@@ -216,6 +224,8 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
         </select>
         <button type="button" onClick={exportar} className={`${BOTON_2} text-sm`}>📊 Exportar a Excel</button>
       </div>
+
+      <button type="button" onClick={() => { location.hash = 'resumen'; }} className={`${BOTON_2} mt-2 w-full text-sm`}>📄 Resumen del mes en PDF</button>
 
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button type="button" onClick={copia} className={`${BOTON_2} text-sm`}>💾 Descargar copia</button>

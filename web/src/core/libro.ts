@@ -136,8 +136,10 @@ export function registrarOperacion(db: BaseDatos, op: NuevaOperacion, extra?: (o
 
   const operacionId = nuevoId();
   db.transaccion(() => {
-    db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en) VALUES (?,?,?,?,?,?)',
-      [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora()]);
+    // Queda para revisar lo que la app interpretó (texto/voz) o lo que cayó en "Otros".
+    const revisar = op.origen === 'texto' || op.origen === 'voz' || op.asientos.some((a) => CATEGORIAS_OTROS.includes(a.cuentaId));
+    db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en,revisada) VALUES (?,?,?,?,?,?,?)',
+      [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora(), revisar ? 0 : 1]);
     for (const a of op.asientos) {
       db.ejecutar('INSERT INTO asientos(operacion_id,cuenta_id,importe) VALUES (?,?,?)', [operacionId, a.cuentaId, a.importe]);
     }
@@ -147,6 +149,49 @@ export function registrarOperacion(db: BaseDatos, op: NuevaOperacion, extra?: (o
     auditar(db, 'registrar_operacion', { id: operacionId, ...op });
   });
   return operacionId;
+}
+
+/* ---------- Bandeja de revisión ---------- */
+
+const CATEGORIAS_OTROS = ['cat-otros-gastos', 'cat-otros-ingresos'];
+
+export interface ParaRevisar {
+  id: string; fecha: FechaISO; descripcion: string; tipo: string; origen: string;
+  importe: number; categoriaId: string; categoria: string; tipoCategoria: 'gasto' | 'ingreso'; cuenta: string | null;
+}
+
+/** Movimientos que conviene mirar: cargados por texto/voz o en "Otros". */
+export function paraRevisar(db: BaseDatos): ParaRevisar[] {
+  return db.todas<ParaRevisar>(
+    `SELECT o.id, o.fecha, o.descripcion, o.tipo, o.origen, ABS(a.importe) AS importe,
+            c.id AS categoriaId, c.nombre AS categoria, c.tipo AS tipoCategoria,
+            (SELECT group_concat(x.nombre, ' → ') FROM asientos b JOIN cuentas x ON x.id = b.cuenta_id
+              WHERE b.operacion_id = o.id AND x.tipo IN ('activo','pasivo')) AS cuenta
+       FROM operaciones o JOIN asientos a ON a.operacion_id = o.id JOIN cuentas c ON c.id = a.cuenta_id
+      WHERE o.revisada = 0 AND c.tipo IN ('gasto','ingreso')
+      ORDER BY o.fecha DESC, o.creada_en DESC`);
+}
+
+export function marcarRevisada(db: BaseDatos, operacionId: string): void {
+  db.ejecutar('UPDATE operaciones SET revisada = 1 WHERE id = ?', [operacionId]);
+}
+
+/**
+ * Cambia la categoría de un gasto o ingreso. Solo cambia la cuenta de la categoría en el asiento:
+ * importes, fechas y saldos quedan iguales, y la partida doble sigue cuadrando.
+ */
+export function cambiarCategoria(db: BaseDatos, operacionId: string, categoriaId: string): void {
+  const nueva = obtenerCuenta(db, categoriaId);
+  db.transaccion(() => {
+    const actual = db.una<{ id: number; cuenta_id: string; tipo: string }>(
+      `SELECT a.id, a.cuenta_id, c.tipo FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
+        WHERE a.operacion_id = ? AND c.tipo IN ('gasto','ingreso')`, [operacionId]);
+    if (!actual) throw new ErrorContable('Ese movimiento no tiene categoría (es un movimiento entre cuentas)');
+    if (actual.tipo !== nueva.tipo) throw new ErrorContable(nueva.tipo === 'gasto' ? 'Un ingreso no puede pasar a una categoría de gastos' : 'Un gasto no puede pasar a una categoría de ingresos');
+    db.ejecutar('UPDATE asientos SET cuenta_id = ? WHERE id = ?', [categoriaId, actual.id]);
+    db.ejecutar('UPDATE operaciones SET revisada = 1 WHERE id = ?', [operacionId]);
+    auditar(db, 'cambiar_categoria', { operacion: operacionId, antes: actual.cuenta_id, despues: categoriaId });
+  });
 }
 
 /* ---------- Atajos de uso diario ---------- */

@@ -1,5 +1,5 @@
 import type { BaseDatos } from './db';
-import type { FechaISO } from './fechas';
+import { armar, partes, type FechaISO } from './fechas';
 import type { Cuenta } from './libro';
 import { aPagarHasta, cuotasFuturas, deudaTotal, type ResumenAPagar } from './tarjetas';
 
@@ -89,6 +89,61 @@ export function movimientos(db: BaseDatos, limite = 50): Movimiento[] {
                 WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo') ORDER BY a.importe) c) AS cuenta,
             (SELECT cuotas || ' cuotas' FROM planes_cuotas WHERE operacion_id = o.id) AS cuotas
        FROM operaciones o ORDER BY o.fecha DESC, o.creada_en DESC LIMIT ?`, [limite]);
+}
+
+export interface Proyeccion {
+  finDeMes: FechaISO;
+  /** Disponible real tomando todo lo que vence hasta fin de mes. */
+  disponibleFinDeMes: number;
+  /** Gastos del mes pagados con cuentas (sin tarjeta ni vencimientos), por día. */
+  gastoDiario: number;
+  diasRestantes: number;
+  /** Disponible a fin de mes si seguís gastando al mismo ritmo. Estimación. */
+  estimado: number;
+}
+
+/**
+ * Proyección simple de cierre de mes. Solo cuenta el gasto "del día a día" pagado con plata de tus cuentas:
+ * lo pagado con tarjeta sale en el resumen (que ya se descuenta si vence este mes) y los vencimientos ya están incluidos.
+ */
+export function proyeccionCierre(db: BaseDatos, hoy: FechaISO): Proyeccion {
+  const { anio, mes, dia } = partes(hoy);
+  const finDeMes = armar(anio, mes, 31);
+  const d = disponibleReal(db, hoy, finDeMes);
+  const gastado = db.una<{ s: number | null }>(
+    `SELECT SUM(-a.importe) AS s FROM operaciones o JOIN asientos a ON a.operacion_id = o.id JOIN cuentas c ON c.id = a.cuenta_id
+      WHERE o.tipo = 'gasto' AND o.origen <> 'compromiso' AND c.tipo = 'activo' AND o.fecha BETWEEN ? AND ?`,
+    [armar(anio, mes, 1), hoy])?.s ?? 0;
+  const gastoDiario = Math.round(gastado / dia);
+  const diasRestantes = partes(finDeMes).dia - dia;
+  return { finDeMes, disponibleFinDeMes: d.disponible, gastoDiario, diasRestantes, estimado: d.disponible - gastoDiario * diasRestantes };
+}
+
+export interface ResumenMes {
+  desde: FechaISO;
+  hasta: FechaISO;
+  ingresos: { id: string; nombre: string; icono: string | null; total: number }[];
+  gastos: GastoCategoria[];
+  totalIngresos: number;
+  totalGastos: number;
+  saldos: SaldoCuenta[];
+  deudaTarjetas: number;
+}
+
+/** Datos del resumen mensual para imprimir o guardar como PDF. */
+export function resumenMes(db: BaseDatos, desde: FechaISO, hasta: FechaISO): ResumenMes {
+  const ingresos = db.todas<{ id: string; nombre: string; icono: string | null; total: number }>(
+    `SELECT c.id, c.nombre, c.icono, -SUM(a.importe) AS total
+       FROM asientos a JOIN operaciones o ON o.id = a.operacion_id JOIN cuentas c ON c.id = a.cuenta_id
+      WHERE c.tipo = 'ingreso' AND o.fecha BETWEEN ? AND ? GROUP BY c.id ORDER BY total DESC`, [desde, hasta]);
+  const gastos = gastosPorCategoria(db, desde, hasta);
+  return {
+    desde, hasta, ingresos, gastos,
+    totalIngresos: ingresos.reduce((s, i) => s + i.total, 0),
+    totalGastos: gastos.reduce((s, g) => s + g.total, 0),
+    saldos: saldosPorCuenta(db, hasta),
+    deudaTarjetas: db.todas<{ id: string }>("SELECT id FROM cuentas WHERE subtipo = 'tarjeta' AND archivada = 0").reduce((s, t) => s + deudaTotal(db, t.id), 0),
+  };
 }
 
 export interface ResumenTarjetas { deuda: number; cuotasFuturas: ReturnType<typeof cuotasFuturas> }

@@ -111,7 +111,9 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const categorias = tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto;
   const origenes = tipo === 'ingreso' ? catalogo.liquidas : tipo === 'cuotas' ? catalogo.tarjetas : tipo === 'transferencia' ? catalogo.liquidas : catalogo.medios;
   // Si lo elegido no está en la lista de esta pestaña, se toma el primero.
-  const cat = categorias.some((c) => c.id === categoriaId) ? categoriaId : categorias[0]?.id ?? '';
+  // Sin elección, se propone "Otros" (y el movimiento queda en la bandeja de revisión).
+  const otros = tipo === 'ingreso' ? 'cat-otros-ingresos' : 'cat-otros-gastos';
+  const cat = categorias.some((c) => c.id === categoriaId) ? categoriaId : categorias.find((c) => c.id === otros)?.id ?? categorias[0]?.id ?? '';
   const cta = origenes.some((c) => c.id === cuentaId) ? cuentaId : origenes[0]?.id ?? '';
   const destinos = catalogo.medios.filter((c) => c.id !== cta);
   const dst = destinos.some((c) => c.id === destinoId) ? destinoId : destinos[0]?.id ?? '';

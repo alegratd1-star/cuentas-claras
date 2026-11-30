@@ -9,13 +9,19 @@ import { cierreDelMes } from './tarjetas';
  * Nunca se piden claves, usuarios de home banking ni números de tarjeta: solo un nombre y montos.
  */
 
-const ICONOS: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳' };
+const ICONOS: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', prestamo: '🤝' };
 const centavosOpc = z.number().int().min(0, 'El importe no puede ser negativo').default(0);
 
 const esquemaAlta = z.discriminatedUnion('subtipo', [
   z.object({
     subtipo: z.enum(['banco', 'billetera', 'efectivo']),
     nombre: z.string().trim().min(1, 'Poné un nombre, por ejemplo "Banco Nación"'),
+    saldo: centavosOpc,
+  }),
+  z.object({
+    subtipo: z.literal('prestamo'),
+    nombre: z.string().trim().min(1, 'Poné un nombre, por ejemplo "Préstamo personal Galicia"'),
+    /** Lo que se debe hoy (capital pendiente). */
     saldo: centavosOpc,
   }),
   z.object({
@@ -61,6 +67,10 @@ export function altaCuenta(db: BaseDatos, datos: DatosAlta, hoy: FechaISO): stri
           asientos: [{ cuentaId: id, importe: -d.consumosDesdeCierre }, { cuentaId: 'pat-saldo-inicial', importe: d.consumosDesdeCierre }],
         });
       }
+    } else if (d.subtipo === 'prestamo') {
+      // Un préstamo es una deuda (pasivo): se paga con "Entre cuentas" y no cuenta como plata disponible.
+      id = crearCuenta(db, { nombre: d.nombre, tipo: 'pasivo', subtipo: 'prestamo', icono: ICONOS.prestamo });
+      if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });
     } else {
       id = crearCuenta(db, { nombre: d.nombre, tipo: 'activo', subtipo: d.subtipo, icono: ICONOS[d.subtipo] });
       if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });

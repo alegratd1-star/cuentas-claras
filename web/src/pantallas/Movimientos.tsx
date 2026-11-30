@@ -3,7 +3,44 @@ import { useCallback, useEffect, useState } from 'react';
 import { pedir } from '@/lib/base';
 import { dinero } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
-import { BOTON_2, Cargando, Icono, Tarjeta } from '@/ui/comunes';
+import { BOTON, BOTON_2, CAMPO, Cargando, Icono, Tarjeta, useCatalogo } from '@/ui/comunes';
+import { diaMes } from '@/lib/formato';
+
+type Pendiente = ReturnType<Acciones['paraRevisar']>[number];
+
+/** Lo cargado por texto/voz o en "Otros": se confirma o se corrige la categoría. */
+function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (t: string) => void }) {
+  const [items, setItems] = useState<Pendiente[]>();
+  const catalogo = useCatalogo();
+  useEffect(() => { pedir('paraRevisar').then(setItems); }, [version]);
+  if (!items?.length || !catalogo) return null;
+
+  return (
+    <Tarjeta titulo={`Para revisar · ${items.length}`}>
+      <p className="-mt-1 mb-2 text-xs text-tenue">Movimientos dictados, escritos o cargados en “Otros”. Confirmá la categoría o cambiala.</p>
+      {items.map((m) => {
+        const opciones = m.tipoCategoria === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto;
+        return (
+          <div key={m.id} className="border-b border-linea py-2.5 last:border-0">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="min-w-0 truncate font-semibold">{m.descripcion || m.categoria}</p>
+              <p className={`num font-semibold ${m.tipoCategoria === 'ingreso' ? 'text-positivo' : ''}`}>{dinero(m.tipoCategoria === 'ingreso' ? m.importe : -m.importe, true)}</p>
+            </div>
+            <p className="text-[12px] text-tenue">{diaMes(m.fecha)} · {m.cuenta} · {m.origen === 'voz' ? '🎤 dictado' : m.origen === 'texto' ? '✍️ escrito' : 'cargado a mano'}</p>
+            <div className="mt-1.5 flex gap-2">
+              <select aria-label={`Categoría de ${m.descripcion || m.categoria}`} className={`${CAMPO} flex-1 py-2 text-sm`} defaultValue={m.categoriaId}
+                onChange={async (e) => { await pedir('cambiarCategoria', { id: m.id, categoriaId: e.target.value }); alCambiar('Categoría cambiada'); }}>
+                {opciones.map((c) => <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>)}
+              </select>
+              <button type="button" className={`${BOTON} min-h-10 text-sm`}
+                onClick={async () => { await pedir('marcarRevisada', { id: m.id }); alCambiar('Listo, revisado'); }}>Está bien</button>
+            </div>
+          </div>
+        );
+      })}
+    </Tarjeta>
+  );
+}
 
 type Movimiento = ReturnType<Acciones['movimientos']>[number];
 
@@ -15,6 +52,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   const [buscar, setBuscar] = useState('');
   const [abierto, setAbierto] = useState<string>();
 
+  const catalogo = useCatalogo();
   const cargar = useCallback(() => pedir('movimientos', { limite: 300 }).then(setLista), []);
   useEffect(() => { cargar(); }, [cargar, version]);
 
@@ -33,8 +71,16 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
     alCambiar('Movimiento anulado');
   }
 
+  async function recategorizar(m: Movimiento, categoriaId: string) {
+    try {
+      await pedir('cambiarCategoria', { id: m.id, categoriaId });
+      alCambiar('Categoría cambiada');
+    } catch (e) { window.alert((e as Error).message); }
+  }
+
   return (
     <>
+      <BandejaRevision version={version} alCambiar={alCambiar} />
       <input type="search" aria-label="Buscar movimientos" placeholder="🔍 Buscar por detalle, categoría o cuenta"
         className="mt-3 w-full rounded-xl border border-linea bg-superficie px-3 py-3 text-base" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
 
@@ -60,6 +106,17 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
                     {neutro ? dinero(Math.abs(m.importe)) : dinero(m.importe, true)}
                   </p>
                 </button>
+                {abierto === m.id && catalogo && (m.tipo === 'gasto' || m.tipo === 'ingreso' || m.tipo === 'compra_cuotas') && (
+                  <label className="block pb-2 text-xs text-tenue">Categoría
+                    <select className={`${CAMPO} mt-1 py-2 text-sm`}
+                      value={(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).find((c) => c.nombre === m.categoria)?.id ?? ''}
+                      onChange={(e) => recategorizar(m, e.target.value)}>
+                      {(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).map((c) => (
+                        <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {abierto === m.id && (
                   <div className="flex items-center justify-between gap-2 pb-3">
                     <p className="text-xs text-tenue">{m.tipo === 'compra_cuotas' ? 'Se cuenta como gasto una sola vez, por el total.' : neutro ? 'No es gasto ni ingreso.' : ''}</p>

@@ -6,11 +6,11 @@ import { migrar } from '@/core/esquema';
 import { sembrarCategorias } from '@/core/plan-de-cuentas';
 import { cargarEjemplo } from '@/core/ejemplo';
 import {
-  anularOperacion, archivarCuenta, borrarCompromiso, crearCompromiso, editarCuenta, ErrorContable, pagarCompromiso,
+  anularOperacion, archivarCuenta, borrarCompromiso, cambiarCategoria, crearCompromiso, editarCuenta, ErrorContable, marcarRevisada, pagarCompromiso, paraRevisar,
   registrarCompraEnCuotas, registrarGasto, registrarIngreso, registrarTransferencia,
 } from '@/core/libro';
 import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/core/alta';
-import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
+import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, proyeccionCierre, resumenMes, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
 import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
@@ -54,7 +54,9 @@ async function abrirUnaVez(): Promise<BaseDatos> {
       await new Promise((r) => setTimeout(r, 250 * Math.min(intento + 1, 4)));
     }
   }
-  return conectar();
+  const b = conectar();
+  programarRespaldo(); // copia al abrir, por si todavía no había ninguna
+  return b;
 }
 
 function conectar(): BaseDatos {
@@ -94,11 +96,57 @@ export type CompromisoPendiente = {
   recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null;
 };
 
+/*
+ * Copia automática: después de cada cambio se guarda una copia completa de la base en otro archivo
+ * del almacenamiento del navegador, fuera del pool de SQLite. Si alguna vez la base aparece vacía
+ * y la copia tiene datos, la app ofrece recuperarlos. Nunca se pisa una copia con datos por una base vacía.
+ */
+const RESPALDO = 'respaldo-automatico.sqlite3';
+const RESPALDO_META = 'respaldo-automatico.json';
+interface MetaRespaldo { fecha: string; cuentas: number; operaciones: number }
+let temporizador: ReturnType<typeof setTimeout> | undefined;
+
+async function escribirArchivo(nombre: string, datos: Uint8Array) {
+  const raiz = await navigator.storage.getDirectory();
+  const h = await (await raiz.getFileHandle(nombre, { create: true })).createSyncAccessHandle();
+  try { h.truncate(0); h.write(datos, { at: 0 }); h.flush(); } finally { h.close(); }
+}
+
+async function leerArchivo(nombre: string): Promise<Uint8Array | null> {
+  try {
+    const raiz = await navigator.storage.getDirectory();
+    return new Uint8Array(await (await (await raiz.getFileHandle(nombre)).getFile()).arrayBuffer());
+  } catch { return null; }
+}
+
+async function borrarRespaldo() {
+  const raiz = await navigator.storage.getDirectory();
+  for (const n of [RESPALDO, RESPALDO_META]) await raiz.removeEntry(n).catch(() => {});
+}
+
+function programarRespaldo() {
+  clearTimeout(temporizador);
+  temporizador = setTimeout(async () => {
+    try {
+      const b = db!;
+      const cuentas = b.una<{ n: number }>("SELECT COUNT(*) AS n FROM cuentas WHERE tipo IN ('activo','pasivo')")!.n;
+      const operaciones = b.una<{ n: number }>('SELECT COUNT(*) AS n FROM operaciones')!.n;
+      if (cuentas === 0) return; // una base vacía nunca reemplaza una copia con datos
+      await escribirArchivo(RESPALDO, pool!.exportFile(ARCHIVO));
+      const meta: MetaRespaldo = { fecha: new Date().toISOString(), cuentas, operaciones };
+      await escribirArchivo(RESPALDO_META, new TextEncoder().encode(JSON.stringify(meta)));
+    } catch (e) { console.warn('No se pudo guardar la copia automática', e); }
+  }, 1500);
+}
+
+/** Acciones que cambian datos: después de cada una se programa la copia automática. */
+const MUTANTES = new Set([
+  'cargarEjemplo', 'altaCuenta', 'editarCuenta', 'archivarCuenta', 'cargarCuotasEnCurso', 'registrarGasto', 'registrarIngreso',
+  'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
+  'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo',
+]);
+
 const acciones = {
-  estado(b: BaseDatos) {
-    const n = b.una<{ n: number }>("SELECT COUNT(*) AS n FROM cuentas WHERE tipo IN ('activo','pasivo')")!.n;
-    return { vacia: n === 0 };
-  },
   cargarEjemplo(b: BaseDatos) {
     b.transaccion(() => cargarEjemplo(b));
     return true;
@@ -113,6 +161,8 @@ const acciones = {
       proximos: compromisosPendientes(b).slice(0, 5),
       saldos: saldosPorCuenta(b, p.hoy),
       monotributo: semaforo(b, p.hoy),
+      proyeccion: proyeccionCierre(b, p.hoy),
+      porRevisar: paraRevisar(b).length,
     };
   },
   catalogo(b: BaseDatos) {
@@ -179,6 +229,20 @@ const acciones = {
     borrarCompromiso(b, p.id);
     return true;
   },
+  paraRevisar(b: BaseDatos) {
+    return paraRevisar(b);
+  },
+  marcarRevisada(b: BaseDatos, p: { id: string }) {
+    marcarRevisada(b, p.id);
+    return true;
+  },
+  cambiarCategoria(b: BaseDatos, p: { id: string; categoriaId: string }) {
+    cambiarCategoria(b, p.id, p.categoriaId);
+    return true;
+  },
+  resumenMes(b: BaseDatos, p: { desde: FechaISO; hasta: FechaISO }) {
+    return { ...resumenMes(b, p.desde, p.hasta), monotributo: semaforo(b, p.hasta), proximos: compromisosPendientes(b).slice(0, 8) };
+  },
   monotributo(b: BaseDatos, p: { hoy: FechaISO }) {
     return { ...semaforo(b, p.hoy), letras: LETRAS };
   },
@@ -195,16 +259,32 @@ const acciones = {
   exportarBase() {
     return pool!.exportFile(ARCHIVO);
   },
-  reiniciar(b: BaseDatos) {
-    reiniciar(b);
-    return true;
-  },
 };
 
 /** Acciones asíncronas: reemplazan la base entera. */
 const accionesAsync = {
+  /** ¿Hay datos? Si la base está vacía, avisa si existe una copia automática con datos para recuperar. */
+  async estado(b: BaseDatos) {
+    const n = b.una<{ n: number }>("SELECT COUNT(*) AS n FROM cuentas WHERE tipo IN ('activo','pasivo')")!.n;
+    if (n > 0) return { vacia: false, respaldo: null };
+    const meta = await leerArchivo(RESPALDO_META);
+    const respaldo = meta ? (JSON.parse(new TextDecoder().decode(meta)) as MetaRespaldo) : null;
+    return { vacia: true, respaldo: respaldo && respaldo.cuentas > 0 ? respaldo : null };
+  },
+  async recuperarRespaldo() {
+    const bytes = await leerArchivo(RESPALDO);
+    if (!bytes) throw new Error('No hay copia automática para recuperar');
+    return restaurar(bytes);
+  },
   importarBase(_b: BaseDatos, p: { bytes: Uint8Array }) {
     return restaurar(p.bytes);
+  },
+  /** Empezar de cero es deliberado: también se borra la copia automática para no ofrecer recuperarla. */
+  async reiniciar(b: BaseDatos) {
+    clearTimeout(temporizador);
+    reiniciar(b);
+    await borrarRespaldo();
+    return true;
   },
 };
 
@@ -216,7 +296,9 @@ self.onmessage = async (e: MessageEvent<{ id: number; accion: keyof Acciones; pa
     await abrir();
     const b = db!; // siempre la conexión actual (restaurar una copia la reemplaza)
     const fn = ({ ...acciones, ...accionesAsync })[accion] as (b: BaseDatos, p?: unknown) => unknown;
-    self.postMessage({ id, ok: true, res: await fn(b, params) });
+    const res = await fn(b, params);
+    if (MUTANTES.has(accion)) programarRespaldo();
+    self.postMessage({ id, ok: true, res });
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : String(err);
     const zod = err && typeof err === 'object' && 'issues' in err ? (err as { issues: { message: string }[] }).issues[0]?.message : undefined;

@@ -4,12 +4,13 @@ import { pedir } from '@/lib/base';
 import { aCentavos } from '@/lib/formato';
 import { Botones, CAMPO, Hoja, MensajeError } from '@/ui/comunes';
 
-type Subtipo = 'banco' | 'billetera' | 'efectivo' | 'tarjeta';
+type Subtipo = 'banco' | 'billetera' | 'efectivo' | 'tarjeta' | 'prestamo';
 const TIPOS: { subtipo: Subtipo; icono: string; texto: string; ejemplo: string }[] = [
   { subtipo: 'banco', icono: '🏦', texto: 'Banco', ejemplo: 'Ej.: Banco Nación' },
   { subtipo: 'billetera', icono: '📱', texto: 'Billetera', ejemplo: 'Ej.: Mercado Pago' },
   { subtipo: 'efectivo', icono: '💵', texto: 'Efectivo', ejemplo: 'Ej.: Efectivo' },
   { subtipo: 'tarjeta', icono: '💳', texto: 'Tarjeta', ejemplo: 'Ej.: Visa Galicia' },
+  { subtipo: 'prestamo', icono: '🤝', texto: 'Préstamo', ejemplo: 'Ej.: Préstamo personal' },
 ];
 
 /** Alta de una cuenta propia. Solo nombre y montos: nunca claves ni números de tarjeta. */
@@ -47,10 +48,10 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
 
   return (
     <Hoja titulo="Agregar cuenta" alCerrar={alCerrar} alEnviar={guardar}>
-      <div className="mb-4 grid grid-cols-4 gap-2">
+      <div className="mb-4 grid grid-cols-5 gap-1.5">
         {TIPOS.map((t) => (
           <button key={t.subtipo} type="button" aria-pressed={subtipo === t.subtipo} onClick={() => { setSubtipo(t.subtipo); setError(''); }}
-            className={`flex min-h-16 flex-col items-center justify-center rounded-xl border text-[13px] font-semibold ${subtipo === t.subtipo ? 'border-tinta bg-suave text-tinta' : 'border-linea bg-superficie text-tenue'}`}>
+            className={`flex min-h-16 flex-col items-center justify-center rounded-xl border text-[11.5px] font-semibold ${subtipo === t.subtipo ? 'border-tinta bg-suave text-tinta' : 'border-linea bg-superficie text-tenue'}`}>
             <span className="text-xl">{t.icono}</span>{t.texto}
           </button>
         ))}
@@ -61,7 +62,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
       </label>
 
       {subtipo !== 'tarjeta' ? (
-        <label className="mb-3 block text-sm">¿Cuánto tenés hoy?
+        <label className="mb-3 block text-sm">{subtipo === 'prestamo' ? '¿Cuánto debés hoy?' : '¿Cuánto tenés hoy?'}
           <input className={`${CAMPO} num mt-1 text-xl`} inputMode="decimal" placeholder="$ 0" value={saldo} onChange={(e) => setSaldo(e.target.value)} />
         </label>
       ) : (

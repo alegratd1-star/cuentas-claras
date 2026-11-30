@@ -38,3 +38,10 @@
 html, body { background: var(--color-papel); color: var(--color-texto); }
 .num { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid var(--color-atencion); outline-offset: 2px; }
+
+/* Impresión / PDF: siempre en claro y sin fondo, aunque el teléfono esté en modo oscuro. */
+@media print {
+  @page { margin: 14mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  * { box-shadow: none !important; }
+}

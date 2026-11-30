@@ -189,7 +189,11 @@ export function interpretar(texto: string, ctx: Contexto, hoy: FechaISO): Interp
   if (!importe) faltan.push('importe');
 
   // Detalle: la palabra clave encontrada (ej. "Nafta") o, si no hay, la frase sin números.
-  const resto = texto.replace(/\$?\s?\d[\d.,]*\s*(mil|k|lucas?)?/gi, '').replace(/\s+/g, ' ').trim();
+  const resto = texto
+    .replace(/\$?\s?\d[\d.,]*\s*(mil|millones?|k|lucas?|palos?)?/gi, ' ')
+    .replace(/^\s*(gast[eé]|pagu[eé]|compr[eé]|cobr[eé]|me pagaron|vend[ií])(?=\s|$)/i, ' ')
+    .replace(/^\s*(en|de|por)\s+(el|la|los|las|un|una)?\s*/i, ' ')
+    .replace(/\s+/g, ' ').trim();
   const descripcion = palabra ? capitalizar(palabra) : capitalizar(resto).slice(0, 60);
 
   return { tipo, importe, cuotas: tipo === 'cuotas' ? cuotas : null, categoriaId, cuentaId, destinoId, fecha: leerFecha(t, hoy), descripcion, faltan };
