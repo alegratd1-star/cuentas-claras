@@ -28,6 +28,21 @@
 
 **Compilación de producción:** `vite build` funciona sin errores.
 
+### Prueba en celular Android (27/11/2026, Chrome, red local por HTTPS)
+| Prueba (20.000 op) | SQLite-WASM | IndexedDB (Dexie) |
+|---|---|---|
+| Carga inicial | 1.587 ms | seguía corriendo al momento de la captura |
+| Operación desbalanceada | rechazada y deshecha | — |
+| Registrar 1 gasto con control | 7 ms | — |
+| Saldos por cuenta | 43 ms | — |
+| Gastos por categoría de un mes | 4 ms | — |
+| 200 búsquedas de conciliación | 23 ms | — |
+| Datos guardados | 20.001 op / 40.002 asientos / suma 0 | — |
+
+**Conclusión:** SQLite-WASM con OPFS **funciona en Android** con tiempos aptos para la interfaz (todo por debajo de 50 ms, salvo la carga inicial, que es única). Pamela confirmó el 30/11/2026 que la prueba completa (incluida la columna de IndexedDB) "salió bien"; no se registraron esos valores. **iPhone: pendiente** — se probará con el MVP; si falla, se activa el plan B.
+
+**Decisión tomada: SQLite-WASM para la Etapa 1.**
+
 ## Por qué SQLite-WASM
 1. **Los totales, que son el corazón de la app, salen entre 7 y 40 veces más rápido.** IndexedDB no sabe sumar ni agrupar: hay que leer cada asiento y sumar en JavaScript. A 50.000 operaciones, el saldo por cuenta tarda 1,5 s con Dexie y 34 ms con SQLite. En un celular de gama media la diferencia sería mayor **[EST]**.
 2. **SQL se ajusta al libro contable.** Hay claves foráneas, `SUM`, `GROUP BY` y transacciones explícitas. Las consultas del asistente (§7.4) son SQL directo y auditable.

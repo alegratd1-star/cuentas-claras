@@ -1,0 +1,263 @@
+import { z } from 'zod';
+import type { BaseDatos } from './db';
+import { esFechaISO, type FechaISO } from './fechas';
+import { cierreParaFecha } from './tarjetas';
+
+export class ErrorContable extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = 'ErrorContable';
+  }
+}
+
+export type TipoCuenta = 'activo' | 'pasivo' | 'gasto' | 'ingreso' | 'patrimonio';
+export type Subtipo = 'banco' | 'billetera' | 'efectivo' | 'inversion' | 'tarjeta' | 'prestamo' | 'deuda';
+
+export interface Cuenta {
+  id: string;
+  nombre: string;
+  tipo: TipoCuenta;
+  subtipo: Subtipo | null;
+  moneda: 'ARS' | 'USD';
+  cierre_dia: number | null;
+  vencimiento_dia: number | null;
+  icono: string | null;
+  archivada: number;
+}
+
+const fecha = z.string().refine(esFechaISO, 'Fecha inválida (usar AAAA-MM-DD)');
+const centavos = z.number().int('El importe debe estar en centavos enteros').positive('El importe debe ser mayor a 0');
+const id = z.string().min(1);
+
+const nuevoId = () => crypto.randomUUID();
+const ahora = () => new Date().toISOString();
+
+function auditar(db: BaseDatos, accion: string, detalle: unknown) {
+  db.ejecutar('INSERT INTO auditoria(cuando, accion, detalle) VALUES (?,?,?)', [ahora(), accion, JSON.stringify(detalle)]);
+}
+
+export function obtenerCuenta(db: BaseDatos, cuentaId: string): Cuenta {
+  const c = db.una<Cuenta>('SELECT * FROM cuentas WHERE id = ?', [cuentaId]);
+  if (!c) throw new ErrorContable(`La cuenta "${cuentaId}" no existe`);
+  return c;
+}
+
+/* ---------- Cuentas ---------- */
+
+const esquemaCuenta = z.object({
+  id: id.optional(),
+  nombre: z.string().trim().min(1, 'Falta el nombre'),
+  tipo: z.enum(['activo', 'pasivo', 'gasto', 'ingreso', 'patrimonio']),
+  subtipo: z.enum(['banco', 'billetera', 'efectivo', 'inversion', 'tarjeta', 'prestamo', 'deuda']).nullable().default(null),
+  moneda: z.enum(['ARS', 'USD']).default('ARS'),
+  cierre_dia: z.number().int().min(1).max(31).nullable().default(null),
+  vencimiento_dia: z.number().int().min(1).max(31).nullable().default(null),
+  icono: z.string().nullable().default(null),
+}).refine((c) => c.subtipo !== 'tarjeta' || (c.tipo === 'pasivo' && c.cierre_dia && c.vencimiento_dia), {
+  message: 'Una tarjeta es un pasivo y necesita día de cierre y de vencimiento',
+});
+
+export function crearCuenta(db: BaseDatos, datos: z.input<typeof esquemaCuenta>): string {
+  const c = esquemaCuenta.parse(datos);
+  const cuentaId = c.id ?? nuevoId();
+  db.transaccion(() => {
+    db.ejecutar(
+      'INSERT INTO cuentas(id,nombre,tipo,subtipo,moneda,cierre_dia,vencimiento_dia,icono) VALUES (?,?,?,?,?,?,?,?)',
+      [cuentaId, c.nombre, c.tipo, c.subtipo, c.moneda, c.cierre_dia, c.vencimiento_dia, c.icono],
+    );
+    auditar(db, 'crear_cuenta', { id: cuentaId, ...c });
+  });
+  return cuentaId;
+}
+
+/* ---------- Operación genérica (todas las demás pasan por acá) ---------- */
+
+export interface Asiento { cuentaId: string; importe: number }
+type TipoOperacion = 'gasto' | 'ingreso' | 'transferencia' | 'pago_tarjeta' | 'compra_cuotas' | 'ajuste';
+type Origen = 'manual' | 'texto' | 'voz' | 'importacion' | 'compromiso';
+
+export interface NuevaOperacion {
+  fecha: FechaISO;
+  descripcion: string;
+  tipo: TipoOperacion;
+  origen?: Origen;
+  asientos: Asiento[];
+}
+
+/** Valida la partida doble y graba. Si algo falla, no queda nada grabado. */
+export function registrarOperacion(db: BaseDatos, op: NuevaOperacion, extra?: (operacionId: string) => void): string {
+  if (!esFechaISO(op.fecha)) throw new ErrorContable('Fecha inválida');
+  if (op.asientos.length < 2) throw new ErrorContable('Una operación necesita al menos dos asientos');
+  let suma = 0;
+  const monedas = new Set<string>();
+  for (const a of op.asientos) {
+    if (!Number.isInteger(a.importe) || a.importe === 0) throw new ErrorContable('Cada asiento debe tener un importe entero distinto de 0');
+    suma += a.importe;
+    monedas.add(obtenerCuenta(db, a.cuentaId).moneda);
+  }
+  if (suma !== 0) throw new ErrorContable(`Asientos desbalanceados: la suma da ${suma}`);
+  if (monedas.size > 1) throw new ErrorContable('Todas las cuentas de una operación deben tener la misma moneda');
+
+  const operacionId = nuevoId();
+  db.transaccion(() => {
+    db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en) VALUES (?,?,?,?,?,?)',
+      [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora()]);
+    for (const a of op.asientos) {
+      db.ejecutar('INSERT INTO asientos(operacion_id,cuenta_id,importe) VALUES (?,?,?)', [operacionId, a.cuentaId, a.importe]);
+    }
+    const control = db.una<{ s: number }>('SELECT SUM(importe) AS s FROM asientos WHERE operacion_id = ?', [operacionId]);
+    if (control?.s !== 0) throw new ErrorContable('Control de partida doble fallido');
+    extra?.(operacionId);
+    auditar(db, 'registrar_operacion', { id: operacionId, ...op });
+  });
+  return operacionId;
+}
+
+/* ---------- Atajos de uso diario ---------- */
+
+const esquemaGasto = z.object({
+  fecha, importe: centavos, categoriaId: id, cuentaId: id,
+  descripcion: z.string().trim().default(''),
+  origen: z.enum(['manual', 'texto', 'voz', 'importacion', 'compromiso']).default('manual'),
+});
+
+export function registrarGasto(db: BaseDatos, datos: z.input<typeof esquemaGasto>): string {
+  const g = esquemaGasto.parse(datos);
+  if (obtenerCuenta(db, g.categoriaId).tipo !== 'gasto') throw new ErrorContable('La categoría elegida no es de gastos');
+  const medio = obtenerCuenta(db, g.cuentaId);
+  if (medio.tipo !== 'activo' && medio.tipo !== 'pasivo') throw new ErrorContable('El medio de pago debe ser una cuenta, billetera o tarjeta');
+  return registrarOperacion(db, {
+    fecha: g.fecha, descripcion: g.descripcion, tipo: 'gasto', origen: g.origen,
+    asientos: [{ cuentaId: g.categoriaId, importe: g.importe }, { cuentaId: g.cuentaId, importe: -g.importe }],
+  });
+}
+
+const esquemaIngreso = z.object({
+  fecha, importe: centavos, categoriaId: id, cuentaId: id,
+  descripcion: z.string().trim().default(''),
+  origen: z.enum(['manual', 'texto', 'voz', 'importacion', 'compromiso']).default('manual'),
+});
+
+export function registrarIngreso(db: BaseDatos, datos: z.input<typeof esquemaIngreso>): string {
+  const g = esquemaIngreso.parse(datos);
+  if (obtenerCuenta(db, g.categoriaId).tipo !== 'ingreso') throw new ErrorContable('La categoría elegida no es de ingresos');
+  if (obtenerCuenta(db, g.cuentaId).tipo !== 'activo') throw new ErrorContable('El ingreso tiene que entrar a una cuenta o billetera');
+  return registrarOperacion(db, {
+    fecha: g.fecha, descripcion: g.descripcion, tipo: 'ingreso', origen: g.origen,
+    asientos: [{ cuentaId: g.cuentaId, importe: g.importe }, { cuentaId: g.categoriaId, importe: -g.importe }],
+  });
+}
+
+const esquemaTransferencia = z.object({
+  fecha, importe: centavos, desdeId: id, haciaId: id, descripcion: z.string().trim().default(''),
+}).refine((t) => t.desdeId !== t.haciaId, 'Origen y destino no pueden ser la misma cuenta');
+
+/** Movimiento entre cuentas propias: no es gasto. Si el destino es una tarjeta, es un pago de tarjeta. */
+export function registrarTransferencia(db: BaseDatos, datos: z.input<typeof esquemaTransferencia>): string {
+  const t = esquemaTransferencia.parse(datos);
+  const desde = obtenerCuenta(db, t.desdeId);
+  const hacia = obtenerCuenta(db, t.haciaId);
+  for (const c of [desde, hacia]) {
+    if (c.tipo !== 'activo' && c.tipo !== 'pasivo') throw new ErrorContable('Las transferencias son entre tus cuentas, billeteras o tarjetas');
+  }
+  return registrarOperacion(db, {
+    fecha: t.fecha, descripcion: t.descripcion || `${desde.nombre} → ${hacia.nombre}`,
+    tipo: hacia.subtipo === 'tarjeta' ? 'pago_tarjeta' : 'transferencia',
+    asientos: [{ cuentaId: t.haciaId, importe: t.importe }, { cuentaId: t.desdeId, importe: -t.importe }],
+  });
+}
+
+const esquemaCuotas = z.object({
+  fecha, importeCuota: centavos, cuotas: z.number().int().min(2).max(72),
+  categoriaId: id, tarjetaId: id, descripcion: z.string().trim().default(''),
+});
+
+/**
+ * Compra en cuotas: el gasto se registra UNA vez por el total (cuota × N) y la tarjeta
+ * queda debiendo ese total. El plan indica en qué resumen cae cada cuota.
+ */
+export function registrarCompraEnCuotas(db: BaseDatos, datos: z.input<typeof esquemaCuotas>): string {
+  const c = esquemaCuotas.parse(datos);
+  const tarjeta = obtenerCuenta(db, c.tarjetaId);
+  if (tarjeta.subtipo !== 'tarjeta' || !tarjeta.cierre_dia || !tarjeta.vencimiento_dia) throw new ErrorContable('Las cuotas se cargan sobre una tarjeta de crédito');
+  if (obtenerCuenta(db, c.categoriaId).tipo !== 'gasto') throw new ErrorContable('La categoría elegida no es de gastos');
+  const total = c.importeCuota * c.cuotas;
+  const primerCierre = cierreParaFecha(c.fecha, tarjeta.cierre_dia);
+  return registrarOperacion(db, {
+    fecha: c.fecha, descripcion: c.descripcion, tipo: 'compra_cuotas',
+    asientos: [{ cuentaId: c.categoriaId, importe: total }, { cuentaId: c.tarjetaId, importe: -total }],
+  }, (operacionId) => {
+    db.ejecutar('INSERT INTO planes_cuotas(operacion_id,tarjeta_id,cuotas,importe_cuota,primer_cierre) VALUES (?,?,?,?,?)',
+      [operacionId, c.tarjetaId, c.cuotas, c.importeCuota, primerCierre]);
+  });
+}
+
+/**
+ * Saldo con el que el usuario arranca: lo que hay hoy en una cuenta o lo que se debe en una tarjeta.
+ * Contrapartida: la cuenta de patrimonio "Saldos iniciales". No es ingreso ni gasto.
+ */
+export function registrarSaldoInicial(db: BaseDatos, datos: { cuentaId: string; importe: number; fecha: FechaISO }): string {
+  const cuenta = obtenerCuenta(db, datos.cuentaId);
+  centavos.parse(datos.importe);
+  if (cuenta.tipo !== 'activo' && cuenta.tipo !== 'pasivo') throw new ErrorContable('El saldo inicial es para cuentas, billeteras o tarjetas');
+  const signo = cuenta.tipo === 'activo' ? 1 : -1;
+  return registrarOperacion(db, {
+    fecha: datos.fecha, descripcion: `Saldo inicial · ${cuenta.nombre}`, tipo: 'ajuste',
+    asientos: [{ cuentaId: cuenta.id, importe: signo * datos.importe }, { cuentaId: 'pat-saldo-inicial', importe: -signo * datos.importe }],
+  });
+}
+
+export function anularOperacion(db: BaseDatos, operacionId: string): void {
+  db.transaccion(() => {
+    const op = db.una('SELECT * FROM operaciones WHERE id = ?', [operacionId]);
+    if (!op) throw new ErrorContable('La operación no existe');
+    const asientos = db.todas('SELECT cuenta_id, importe FROM asientos WHERE operacion_id = ?', [operacionId]);
+    db.ejecutar('UPDATE compromisos SET estado = \'pendiente\', operacion_id = NULL WHERE operacion_id = ?', [operacionId]);
+    db.ejecutar('DELETE FROM operaciones WHERE id = ?', [operacionId]);
+    auditar(db, 'anular_operacion', { operacion: op, asientos });
+  });
+}
+
+/* ---------- Compromisos (vencimientos) ---------- */
+
+const esquemaCompromiso = z.object({
+  nombre: z.string().trim().min(1), importe: centavos, vence: fecha,
+  categoriaId: id.nullable().default(null), cuentaPagoId: id.nullable().default(null),
+  recurrencia: z.enum(['mensual']).nullable().default(null), icono: z.string().nullable().default(null),
+});
+
+export function crearCompromiso(db: BaseDatos, datos: z.input<typeof esquemaCompromiso>): string {
+  const c = esquemaCompromiso.parse(datos);
+  const compromisoId = nuevoId();
+  db.transaccion(() => {
+    db.ejecutar('INSERT INTO compromisos(id,nombre,importe,vence,categoria_id,cuenta_pago_id,recurrencia,icono) VALUES (?,?,?,?,?,?,?,?)',
+      [compromisoId, c.nombre, c.importe, c.vence, c.categoriaId, c.cuentaPagoId, c.recurrencia, c.icono]);
+    auditar(db, 'crear_compromiso', { id: compromisoId, ...c });
+  });
+  return compromisoId;
+}
+
+/** Marca un vencimiento como pagado: registra el gasto y, si es mensual, crea el del mes siguiente. */
+export function pagarCompromiso(db: BaseDatos, compromisoId: string, pago: { fecha: FechaISO; cuentaId?: string; importe?: number }): string {
+  const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null }>(
+    'SELECT * FROM compromisos WHERE id = ?', [compromisoId]);
+  if (!c) throw new ErrorContable('El vencimiento no existe');
+  if (c.estado === 'pagado') throw new ErrorContable('Ese vencimiento ya está pagado');
+  const cuentaId = pago.cuentaId ?? c.cuenta_pago_id;
+  if (!cuentaId || !c.categoria_id) throw new ErrorContable('Falta la cuenta de pago o la categoría del vencimiento');
+  let operacionId = '';
+  db.transaccion(() => {
+    operacionId = registrarGasto(db, {
+      fecha: pago.fecha, importe: pago.importe ?? c.importe, categoriaId: c.categoria_id!, cuentaId, descripcion: c.nombre, origen: 'compromiso',
+    });
+    db.ejecutar("UPDATE compromisos SET estado = 'pagado', operacion_id = ? WHERE id = ?", [operacionId, compromisoId]);
+    if (c.recurrencia === 'mensual') {
+      const [y, m, d] = c.vence.split('-').map(Number);
+      const siguiente = new Date(Date.UTC(y, m, 1));
+      const dim = new Date(Date.UTC(siguiente.getUTCFullYear(), siguiente.getUTCMonth() + 1, 0)).getUTCDate();
+      const vence = `${siguiente.getUTCFullYear()}-${String(siguiente.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, dim)).padStart(2, '0')}`;
+      crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence, categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono });
+    }
+  });
+  return operacionId;
+}

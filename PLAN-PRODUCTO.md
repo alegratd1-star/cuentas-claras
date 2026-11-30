@@ -474,6 +474,10 @@ Mensual y anual (anual con descuento). **Recomendación:** validar disposición 
 - **Funciones:** libro de partida doble local; cuentas/billeteras; registro manual + por texto conversacional + dictado; categorías (base Cuentas Claras) y bandeja de revisión; tarjetas con cierre/vencimiento y **cuotas**; préstamos simples; vencimientos; panel con disponible real y proyección de cierre; perfil fiscal manual + semáforo de Monotributo con escalas versionadas; asistente básico (5–8 preguntas soportadas con citas); exportar Excel/PDF.
 - **Complejidad:** media. **Dependencias:** Etapa 0. **Costo:** USD 0 + IA de pruebas. **Riesgos:** modelo de cuotas mal resuelto; elección SQLite-WASM vs. IndexedDB.
 - **Terminada cuando:** un usuario de prueba carga 1 mes real (con datos ficticios equivalentes) en < 10 min/semana y el panel coincide al centavo con una planilla de control.
+- **Avance al 30/11/2026** (proyecto en `web/`, Next.js 16 + SQLite-WASM en un worker):
+  - Hecho: núcleo contable en `web/src/core/` (partida doble con control y deshacer, cuentas, gastos, ingresos, transferencias y pagos de tarjeta, compras en cuotas, resúmenes con cierre/vencimiento, vencimientos mensuales, saldo inicial, auditoría, disponible real). 15 pruebas automáticas pasan; el disponible real del ejemplo coincide al centavo con el prototipo ($ 320.050).
+  - Hecho: pantalla Inicio conectada a la base del dispositivo (disponible real con desglose, vencimientos, deuda de tarjetas, gastos del mes) y formulario para registrar un gasto. Probado en el navegador: los datos se conservan al recargar.
+  - Pendiente: alta de cuentas y tarjetas propias (hoy solo datos de ejemplo), Movimientos, Compromisos, registro por texto y voz, Monotributo, asistente, exportar, aviso de "otra pestaña" con Web Locks, prueba en iPhone.
 
 ### Etapa 2 — Documentos y conciliación
 - **Funciones:** foto de ticket, factura con QR de ARCA, resumen de tarjeta PDF, comprobante de transferencia; motor de conciliación con bandeja de sugerencias; importadores CSV (Mis Comprobantes, Mercado Pago, 2–3 bancos).
