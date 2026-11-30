@@ -1,27 +1,36 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
-import { dinero } from '@/lib/formato';
+import { aCentavos, dinero } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
-import { BOTON_2, Cargando, Icono, Tarjeta } from '@/ui/comunes';
+import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta } from '@/ui/comunes';
 
-type Cuenta = ReturnType<Acciones['cuentas']>[number];
+type Datos = ReturnType<Acciones['cuentas']>;
+type Cuenta = Datos['activas'][number];
 
-export function Cuentas({ hoy, version, alAgregar, alReiniciar }: { hoy: string; version: number; alAgregar: () => void; alReiniciar: () => void }) {
-  const [lista, setLista] = useState<Cuenta[]>();
-  const cargar = useCallback(() => pedir('cuentas', { hoy }).then(setLista), [hoy]);
+const ICONO: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', inversion: '📈' };
+const SUBTIPO: Record<string, string> = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', inversion: 'Inversión' };
+
+export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
+  hoy: string; version: number; alAgregar: () => void; alReiniciar: () => void; alCambiar: (texto: string) => void;
+}) {
+  const [datos, setDatos] = useState<Datos>();
+  const [editando, setEditando] = useState<Cuenta>();
+  const [cuotas, setCuotas] = useState(false);
+  const cargar = useCallback(() => pedir('cuentas', { hoy }).then(setDatos), [hoy]);
   useEffect(() => { cargar(); }, [cargar, version]);
 
-  if (!lista) return <Cargando />;
-  const liquidas = lista.filter((c) => c.tipo === 'activo');
-  const tarjetas = lista.filter((c) => c.subtipo === 'tarjeta');
+  if (!datos) return <Cargando />;
+  const liquidas = datos.activas.filter((c) => c.tipo === 'activo');
+  const tarjetas = datos.activas.filter((c) => c.subtipo === 'tarjeta');
   const agregar = <button type="button" onClick={alAgregar} className="text-sm font-semibold text-positivo">＋ Agregar</button>;
+  const listo = (t: string) => { setEditando(undefined); setCuotas(false); alCambiar(t); };
 
   return (
     <>
       <Tarjeta titulo="Cuentas y billeteras" accion={agregar}>
         {liquidas.length === 0 && <p className="text-sm text-tenue">Todavía no cargaste cuentas.</p>}
-        {liquidas.map((c) => <FilaCuenta key={c.id} c={c} detalle={SUBTIPO[c.subtipo ?? ''] ?? ''} />)}
+        {liquidas.map((c) => <FilaCuenta key={c.id} c={c} detalle={SUBTIPO[c.subtipo ?? ''] ?? ''} alTocar={() => setEditando(c)} />)}
         {liquidas.length > 0 && (
           <p className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold">
             <span>Total</span><span>{dinero(liquidas.reduce((s, c) => s + c.saldo, 0))}</span>
@@ -31,26 +40,201 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar }: { hoy: string;
 
       <Tarjeta titulo="Tarjetas · deuda total" accion={agregar}>
         {tarjetas.length === 0 && <p className="text-sm text-tenue">No cargaste tarjetas.</p>}
-        {tarjetas.map((c) => <FilaCuenta key={c.id} c={c} detalle={`Cierra el ${c.cierre_dia} · vence el ${c.vencimiento_dia}`} />)}
+        {tarjetas.map((c) => <FilaCuenta key={c.id} c={c} detalle={`Cierra el ${c.cierre_dia} · vence el ${c.vencimiento_dia}`} alTocar={() => setEditando(c)} />)}
+        {tarjetas.length > 0 && (
+          <button type="button" onClick={() => setCuotas(true)} className={`${BOTON_2} mt-2 w-full text-sm`}>Cargar cuotas que ya venías pagando</button>
+        )}
       </Tarjeta>
 
-      <Tarjeta titulo="Tus datos">
-        <p className="text-sm text-tenue">Todo se guarda solo en este dispositivo. Si borrás los datos del navegador, se pierden: pronto vas a poder exportarlos.</p>
-        <button type="button" onClick={alReiniciar} className={`${BOTON_2} mt-3 w-full text-sm text-alerta`}>Empezar de cero</button>
-      </Tarjeta>
+      {datos.archivadas.length > 0 && (
+        <Tarjeta titulo="Archivadas">
+          {datos.archivadas.map((c) => (
+            <div key={c.id} className="flex items-center gap-3 border-b border-linea py-2 last:border-0">
+              <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
+              <p className="flex-1 truncate text-tenue">{c.nombre}</p>
+              <button type="button" className="text-sm font-semibold text-positivo"
+                onClick={async () => { await pedir('archivarCuenta', { id: c.id, archivar: false }); alCambiar(`${c.nombre} volvió a tus cuentas`); }}>
+                Recuperar
+              </button>
+            </div>
+          ))}
+        </Tarjeta>
+      )}
+
+      <TusDatos hoy={hoy} alCambiar={alCambiar} alReiniciar={alReiniciar} />
+
+      {editando && <HojaEditar cuenta={editando} alCerrar={() => setEditando(undefined)} alGuardar={listo} />}
+      {cuotas && <HojaCuotasEnCurso hoy={hoy} tarjetas={tarjetas} alCerrar={() => setCuotas(false)} alGuardar={listo} />}
     </>
   );
 }
 
-const ICONO: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', inversion: '📈' };
-const SUBTIPO: Record<string, string> = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', inversion: 'Inversión' };
-
-function FilaCuenta({ c, detalle }: { c: Cuenta; detalle: string }) {
+function FilaCuenta({ c, detalle, alTocar }: { c: Cuenta; detalle: string; alTocar: () => void }) {
   return (
-    <div className="flex items-center gap-3 border-b border-linea py-2.5 last:border-0">
+    <button type="button" onClick={alTocar} className="flex w-full items-center gap-3 border-b border-linea py-2.5 text-left last:border-0">
       <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
       <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.nombre}</p><p className="truncate text-[12.5px] text-tenue">{detalle}</p></div>
       <p className={`num font-semibold ${c.tipo === 'activo' && c.saldo < 0 ? 'text-alerta' : ''}`}>{dinero(c.saldo)}</p>
-    </div>
+      <span className="text-tenue" aria-hidden>›</span>
+    </button>
   );
+}
+
+function HojaEditar({ cuenta, alCerrar, alGuardar }: { cuenta: Cuenta; alCerrar: () => void; alGuardar: (t: string) => void }) {
+  const esTarjeta = cuenta.subtipo === 'tarjeta';
+  const [nombre, setNombre] = useState(cuenta.nombre);
+  const [cierre, setCierre] = useState(String(cuenta.cierre_dia ?? ''));
+  const [vence, setVence] = useState(String(cuenta.vencimiento_dia ?? ''));
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    setError(''); setGuardando(true);
+    try {
+      await pedir('editarCuenta', { id: cuenta.id, nombre, cierre_dia: esTarjeta ? Number(cierre) || 0 : null, vencimiento_dia: esTarjeta ? Number(vence) || 0 : null });
+      alGuardar('Cambios guardados');
+    } catch (e) { setError((e as Error).message); setGuardando(false); }
+  }
+
+  async function archivar() {
+    if (!window.confirm(`¿Archivar "${cuenta.nombre}"? Deja de aparecer, pero sus movimientos se conservan y la podés recuperar.`)) return;
+    try {
+      await pedir('archivarCuenta', { id: cuenta.id, archivar: true });
+      alGuardar(`${cuenta.nombre} archivada`);
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <Hoja titulo="Editar cuenta" alCerrar={alCerrar} alEnviar={guardar}>
+      <label className="mb-3 block text-sm">Nombre
+        <input className={`${CAMPO} mt-1`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
+      </label>
+      {esTarjeta && (
+        <>
+          <div className="mb-1 grid grid-cols-2 gap-3">
+            <label className="block text-sm">Día de cierre
+              <input className={`${CAMPO} num mt-1`} inputMode="numeric" value={cierre} onChange={(e) => setCierre(e.target.value.replace(/\D/g, ''))} />
+            </label>
+            <label className="block text-sm">Día de vencimiento
+              <input className={`${CAMPO} num mt-1`} inputMode="numeric" value={vence} onChange={(e) => setVence(e.target.value.replace(/\D/g, ''))} />
+            </label>
+          </div>
+          <p className="mb-3 text-xs text-tenue">Los días nuevos cambian el cálculo de todos los resúmenes de esta tarjeta.</p>
+        </>
+      )}
+      <MensajeError texto={error} />
+      <Botones guardando={guardando} alCancelar={alCerrar} />
+      <button type="button" onClick={archivar} className="mt-3 w-full text-sm font-semibold text-tenue">Archivar esta cuenta</button>
+    </Hoja>
+  );
+}
+
+function HojaCuotasEnCurso({ hoy, tarjetas, alCerrar, alGuardar }: { hoy: string; tarjetas: Cuenta[]; alCerrar: () => void; alGuardar: (t: string) => void }) {
+  const [tarjetaId, setTarjetaId] = useState(tarjetas[0]?.id ?? '');
+  const [descripcion, setDescripcion] = useState('');
+  const [cuota, setCuota] = useState('');
+  const [total, setTotal] = useState('6');
+  const [facturadas, setFacturadas] = useState('1');
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const n = Number(total); const k = Number(facturadas);
+  const importe = aCentavos(cuota);
+
+  async function guardar() {
+    setError('');
+    if (!importe) { setError('Escribí el valor de cada cuota'); return; }
+    setGuardando(true);
+    try {
+      await pedir('cargarCuotasEnCurso', { datos: { tarjetaId, descripcion, importeCuota: importe, cuotas: n, yaFacturadas: k }, hoy });
+      alGuardar(`Cargadas ${n - k} cuotas de ${dinero(importe)}`);
+    } catch (e) { setError((e as Error).message); setGuardando(false); }
+  }
+
+  return (
+    <Hoja titulo="Cuotas que ya venías pagando" alCerrar={alCerrar} alEnviar={guardar}>
+      <p className="mb-3 text-sm text-tenue">Para compras hechas antes de empezar a usar Cuentas Claras. Solo se cargan las cuotas que todavía no aparecieron en ningún resumen: las anteriores ya están en el saldo que cargaste.</p>
+      <Selector etiqueta="Tarjeta" valor={tarjetaId} opciones={tarjetas} alCambiar={setTarjetaId} />
+      <label className="mb-3 block text-sm">Qué compraste
+        <input className={`${CAMPO} mt-1`} placeholder="Ej.: Heladera" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} />
+      </label>
+      <label className="mb-3 block text-sm">Valor de cada cuota
+        <input className={`${CAMPO} num mt-1`} inputMode="decimal" placeholder="$ 0" value={cuota} onChange={(e) => setCuota(e.target.value)} />
+      </label>
+      <div className="mb-3 grid grid-cols-2 gap-3">
+        <label className="block text-sm">Cuotas en total
+          <input className={`${CAMPO} num mt-1`} inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value.replace(/\D/g, ''))} />
+        </label>
+        <label className="block text-sm">Ya facturadas
+          <input className={`${CAMPO} num mt-1`} inputMode="numeric" value={facturadas} onChange={(e) => setFacturadas(e.target.value.replace(/\D/g, ''))} />
+        </label>
+      </div>
+      <p className="mb-3 text-xs text-tenue">
+        {n > k && k >= 0 && importe ? `Quedan ${n - k} cuotas (de la ${k + 1} a la ${n}): ${dinero(importe * (n - k))}. La próxima entra en el resumen que viene.` : '“Ya facturadas” incluye la cuota del último resumen que te llegó.'}
+      </p>
+      <MensajeError texto={error} />
+      <Botones guardando={guardando} alCancelar={alCerrar} />
+    </Hoja>
+  );
+}
+
+/** Exportar a Excel, copia de seguridad y empezar de cero. */
+function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t: string) => void; alReiniciar: () => void }) {
+  const [periodo, setPeriodo] = useState<'mes' | 'anio' | 'todo'>('mes');
+  const [error, setError] = useState('');
+  const archivo = useRef<HTMLInputElement>(null);
+
+  async function exportar() {
+    const desde = periodo === 'mes' ? hoy.slice(0, 8) + '01' : periodo === 'anio' ? hoy.slice(0, 5) + '01-01' : '1900-01-01';
+    const csv = await pedir('exportarCSV', { desde, hasta: hoy });
+    descargar(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `cuentas-claras-movimientos-${periodo === 'todo' ? 'todo' : desde.slice(0, periodo === 'mes' ? 7 : 4)}.csv`);
+  }
+
+  async function copia() {
+    const bytes = await pedir('exportarBase');
+    descargar(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/x-sqlite3' }), `cuentas-claras-copia-${hoy}.sqlite3`);
+    alCambiar('Copia de seguridad descargada');
+  }
+
+  async function restaurar(f: File) {
+    setError('');
+    if (!window.confirm(`¿Restaurar "${f.name}"? Reemplaza TODO lo que hay ahora en este dispositivo por el contenido de la copia.`)) return;
+    try {
+      await pedir('importarBase', { bytes: new Uint8Array(await f.arrayBuffer()) });
+      alCambiar('Copia restaurada');
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  return (
+    <Tarjeta titulo="Tus datos">
+      <p className="text-sm text-tenue">Todo se guarda solo en este dispositivo. Si borrás los datos del navegador o cambiás de teléfono, se pierden: descargá una copia de seguridad de vez en cuando.</p>
+
+      <div className="mt-3 flex gap-2">
+        <select aria-label="Período a exportar" className={`${CAMPO} flex-1 py-2 text-sm`} value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)}>
+          <option value="mes">Este mes</option>
+          <option value="anio">Este año</option>
+          <option value="todo">Todo</option>
+        </select>
+        <button type="button" onClick={exportar} className={`${BOTON_2} text-sm`}>📊 Exportar a Excel</button>
+      </div>
+
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button type="button" onClick={copia} className={`${BOTON_2} text-sm`}>💾 Descargar copia</button>
+        <button type="button" onClick={() => archivo.current?.click()} className={`${BOTON_2} text-sm`}>📂 Restaurar copia</button>
+        <input ref={archivo} type="file" accept=".sqlite3,.sqlite,.db" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restaurar(f); }} />
+      </div>
+      <p className="mt-2 text-xs text-tenue">La copia es un archivo con todos tus datos, sin cifrar: guardalo en un lugar privado.</p>
+      <div className="mt-3"><MensajeError texto={error} /></div>
+
+      <button type="button" onClick={alReiniciar} className={`${BOTON_2} w-full text-sm text-alerta`}>Empezar de cero</button>
+    </Tarjeta>
+  );
+}
+
+function descargar(blob: Blob, nombre: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

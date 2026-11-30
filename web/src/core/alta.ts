@@ -69,6 +69,40 @@ export function altaCuenta(db: BaseDatos, datos: DatosAlta, hoy: FechaISO): stri
   return id;
 }
 
+const esquemaCuotasEnCurso = z.object({
+  tarjetaId: z.string().min(1),
+  descripcion: z.string().trim().min(1, 'Poné qué compraste, por ejemplo "Heladera"'),
+  importeCuota: z.number().int().positive('El valor de la cuota debe ser mayor a 0'),
+  cuotas: z.number().int().min(2, 'Las cuotas van de 2 a 72').max(72, 'Las cuotas van de 2 a 72'),
+  /** Cuotas que ya aparecieron en resúmenes cerrados (incluida la del último). */
+  yaFacturadas: z.number().int().min(0),
+}).refine((c) => c.yaFacturadas < c.cuotas, { message: 'Si ya se facturaron todas las cuotas, no queda nada por cargar' });
+
+/**
+ * Compra en cuotas hecha ANTES de usar la app. Solo se cargan las cuotas que faltan facturar:
+ * las ya facturadas están dentro del saldo del último resumen (o ya se pagaron).
+ * No es un gasto nuevo (ya se gastó antes): la contrapartida es "Saldos iniciales".
+ */
+export function cargarCuotasEnCurso(db: BaseDatos, datos: z.input<typeof esquemaCuotasEnCurso>, hoy: FechaISO): string {
+  const c = esquemaCuotasEnCurso.parse(datos);
+  const t = db.una<{ nombre: string; cierre_dia: number | null }>("SELECT nombre, cierre_dia FROM cuentas WHERE id = ? AND subtipo = 'tarjeta'", [c.tarjetaId]);
+  if (!t?.cierre_dia) throw new Error('Elegí una tarjeta de crédito');
+  const restantes = c.cuotas - c.yaFacturadas;
+  const total = restantes * c.importeCuota;
+  const desde = c.yaFacturadas + 1;
+  const descripcion = `${c.descripcion} · cuotas ${desde} a ${c.cuotas} de ${c.cuotas}`;
+  const asientos = [{ cuentaId: c.tarjetaId, importe: -total }, { cuentaId: 'pat-saldo-inicial', importe: total }];
+  // Lo que falta entra a partir del próximo cierre. Con una sola cuota pendiente alcanza con fecharla hoy.
+  if (restantes === 1) return registrarOperacion(db, { fecha: hoy, descripcion, tipo: 'ajuste', asientos });
+  const { anio, mes } = partes(ultimoCierre(hoy, t.cierre_dia));
+  const s = sumarMeses(anio, mes, 1);
+  const primerCierre = cierreDelMes(s.anio, s.mes, t.cierre_dia);
+  return registrarOperacion(db, { fecha: hoy, descripcion, tipo: 'ajuste', asientos }, (operacionId) => {
+    db.ejecutar('INSERT INTO planes_cuotas(operacion_id,tarjeta_id,cuotas,importe_cuota,primer_cierre) VALUES (?,?,?,?,?)',
+      [operacionId, c.tarjetaId, restantes, c.importeCuota, primerCierre]);
+  });
+}
+
 /** Borra todos los datos propios del dispositivo (cuentas, movimientos, vencimientos). Las categorías quedan. */
 export function reiniciar(db: BaseDatos): void {
   db.transaccion(() => {

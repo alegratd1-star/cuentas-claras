@@ -4,11 +4,12 @@ import { pedir } from '@/lib/base';
 import { diaMes, dinero, diasHasta } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { Cargando, Fila, Icono, Tarjeta, textoVence, tonoVence } from '@/ui/comunes';
+import { COLOR_SEMAFORO } from './Monotributo';
 
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
-export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos') => void }) {
+export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -36,6 +37,11 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
         </dl>
       </Tarjeta>
 
+      <button type="button" onClick={() => irA('asistente')}
+        className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left text-tenue">
+        <span className="text-lg">💬</span><span className="flex-1">Preguntale a tus números…</span><span aria-hidden>›</span>
+      </button>
+
       <Tarjeta titulo="Próximos vencimientos" accion={<button type="button" onClick={() => irA('vencimientos')} className="text-sm font-semibold text-positivo">Ver todos</button>}>
         {vencimientos.length === 0 && <p className="text-sm text-tenue">No tenés vencimientos cargados.</p>}
         {vencimientos.map((v) => {
@@ -62,6 +68,20 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
           </div>
         </Tarjeta>
       )}
+
+      <Tarjeta titulo="Monotributo" accion={<button type="button" onClick={() => irA('monotributo')} className="text-sm font-semibold text-positivo">Ver detalle</button>}>
+        {panel.monotributo.porcentaje !== null && panel.monotributo.color ? (
+          <>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className={`font-semibold ${COLOR_SEMAFORO[panel.monotributo.color].texto}`}>{COLOR_SEMAFORO[panel.monotributo.color].etiqueta}</span>
+              <span className="num text-tenue">{panel.monotributo.porcentaje.toLocaleString('es-AR')} % del tope {panel.monotributo.categoria}</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-linea"><i className={`block h-full rounded-full ${COLOR_SEMAFORO[panel.monotributo.color].barra}`} style={{ width: `${Math.min(100, panel.monotributo.porcentaje)}%` }} /></div>
+          </>
+        ) : (
+          <p className="text-sm text-tenue">Elegí tu categoría para ver si te acercás al tope.</p>
+        )}
+      </Tarjeta>
 
       <Tarjeta titulo={`Gastos de ${new Intl.DateTimeFormat('es-AR', { month: 'long', timeZone: 'UTC' }).format(new Date(hoy + 'T00:00:00Z'))}`}>
         {panel.gastosMes.length === 0 && <p className="text-sm text-tenue">Todavía no registraste gastos este mes.</p>}

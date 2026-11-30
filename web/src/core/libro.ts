@@ -70,6 +70,42 @@ export function crearCuenta(db: BaseDatos, datos: z.input<typeof esquemaCuenta>)
   return cuentaId;
 }
 
+const esquemaEdicion = z.object({
+  nombre: z.string().trim().min(1, 'Falta el nombre'),
+  cierre_dia: z.number().int().min(1, 'Día de cierre entre 1 y 31').max(31, 'Día de cierre entre 1 y 31').nullable().default(null),
+  vencimiento_dia: z.number().int().min(1, 'Día de vencimiento entre 1 y 31').max(31, 'Día de vencimiento entre 1 y 31').nullable().default(null),
+});
+
+/**
+ * Cambia el nombre de una cuenta propia o, en una tarjeta, sus días de cierre y vencimiento.
+ * Los días nuevos se aplican a todos los resúmenes (el cálculo es por regla, no guardado).
+ */
+export function editarCuenta(db: BaseDatos, cuentaId: string, datos: z.input<typeof esquemaEdicion>): void {
+  const c = obtenerCuenta(db, cuentaId);
+  if (c.tipo !== 'activo' && c.tipo !== 'pasivo') throw new ErrorContable('Solo se editan cuentas, billeteras o tarjetas');
+  const e = esquemaEdicion.parse(datos);
+  const esTarjeta = c.subtipo === 'tarjeta';
+  if (esTarjeta && (!e.cierre_dia || !e.vencimiento_dia)) throw new ErrorContable('Una tarjeta necesita día de cierre y de vencimiento');
+  db.transaccion(() => {
+    db.ejecutar('UPDATE cuentas SET nombre = ?, cierre_dia = ?, vencimiento_dia = ? WHERE id = ?',
+      [e.nombre, esTarjeta ? e.cierre_dia : null, esTarjeta ? e.vencimiento_dia : null, cuentaId]);
+    auditar(db, 'editar_cuenta', { id: cuentaId, antes: c, despues: e });
+  });
+}
+
+/** Oculta una cuenta que ya no se usa. Solo si quedó en 0: si no, el disponible dejaría de cuadrar. */
+export function archivarCuenta(db: BaseDatos, cuentaId: string, archivar = true): void {
+  const c = obtenerCuenta(db, cuentaId);
+  if (archivar) {
+    const saldo = db.una<{ s: number | null }>('SELECT SUM(importe) AS s FROM asientos WHERE cuenta_id = ?', [cuentaId])?.s ?? 0;
+    if (saldo !== 0) throw new ErrorContable(`"${c.nombre}" todavía tiene saldo. Pasalo a otra cuenta (o pagá la deuda) antes de archivarla.`);
+  }
+  db.transaccion(() => {
+    db.ejecutar('UPDATE cuentas SET archivada = ? WHERE id = ?', [archivar ? 1 : 0, cuentaId]);
+    auditar(db, archivar ? 'archivar_cuenta' : 'desarchivar_cuenta', { id: cuentaId });
+  });
+}
+
 /* ---------- Operación genérica (todas las demás pasan por acá) ---------- */
 
 export interface Asiento { cuentaId: string; importe: number }

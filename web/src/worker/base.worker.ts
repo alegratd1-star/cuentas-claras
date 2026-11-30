@@ -6,15 +6,26 @@ import { migrar } from '@/core/esquema';
 import { sembrarCategorias } from '@/core/plan-de-cuentas';
 import { cargarEjemplo } from '@/core/ejemplo';
 import {
-  anularOperacion, borrarCompromiso, crearCompromiso, ErrorContable, pagarCompromiso, registrarCompraEnCuotas,
-  registrarGasto, registrarIngreso, registrarTransferencia,
+  anularOperacion, archivarCuenta, borrarCompromiso, crearCompromiso, editarCuenta, ErrorContable, pagarCompromiso,
+  registrarCompraEnCuotas, registrarGasto, registrarIngreso, registrarTransferencia,
 } from '@/core/libro';
-import { altaCuenta, reiniciar, type DatosAlta } from '@/core/alta';
+import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/core/alta';
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
 import { deudaTotal } from '@/core/tarjetas';
+import { movimientosCSV } from '@/core/exportar';
+import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
+import { responder } from '@/core/asistente';
 import { sumarDias, type FechaISO } from '@/core/fechas';
 
+const ARCHIVO = '/cuentas-claras.sqlite3';
+
+type Sqlite3 = Awaited<ReturnType<typeof sqlite3InitModuleTipo>>;
+type Pool = Awaited<ReturnType<Sqlite3['installOpfsSAHPoolVfs']>>;
+type DbCruda = InstanceType<Pool['OpfsSAHPoolDb']>;
+
 let db: BaseDatos | undefined;
+let cruda: DbCruda | undefined;
+let pool: Pool | undefined;
 let abriendo: Promise<BaseDatos> | undefined;
 
 // Varios pedidos pueden llegar juntos al arrancar: todos esperan la MISMA apertura.
@@ -31,7 +42,6 @@ async function abrirUnaVez(): Promise<BaseDatos> {
   const sqlite3 = await mod.default();
   // OPFS permite una sola conexión. Al recargar, la página anterior tarda un instante en soltarla:
   // se reintenta unos segundos antes de concluir que hay otra pestaña abierta.
-  let pool;
   for (let intento = 0; ; intento++) {
     try {
       pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'cuentas-claras' });
@@ -44,10 +54,38 @@ async function abrirUnaVez(): Promise<BaseDatos> {
       await new Promise((r) => setTimeout(r, 250 * Math.min(intento + 1, 4)));
     }
   }
-  db = adaptarOo1(new pool.OpfsSAHPoolDb('/cuentas-claras.sqlite3') as never);
+  return conectar();
+}
+
+function conectar(): BaseDatos {
+  cruda = new pool!.OpfsSAHPoolDb(ARCHIVO);
+  db = adaptarOo1(cruda as never);
   migrar(db);
   sembrarCategorias(db);
   return db;
+}
+
+/** Reemplaza la base por una copia de seguridad. Si la copia no sirve, vuelve a la que había. */
+async function restaurar(bytes: Uint8Array): Promise<boolean> {
+  const cabecera = new TextDecoder().decode(bytes.slice(0, 15));
+  if (cabecera !== 'SQLite format 3') throw new Error('Ese archivo no es una copia de seguridad de Cuentas Claras');
+  const anterior = pool!.exportFile(ARCHIVO);
+  const probar = async (datos: Uint8Array) => {
+    cruda?.close();
+    await pool!.importDb(ARCHIVO, datos);
+    const b = conectar();
+    const ok = b.una<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('operaciones','asientos','cuentas')")!.n === 3;
+    if (!ok) throw new Error('Ese archivo no es una copia de seguridad de Cuentas Claras');
+    const suma = b.una<{ s: number | null }>('SELECT SUM(importe) AS s FROM asientos')?.s ?? 0;
+    if (suma !== 0) throw new Error('La copia está dañada: los asientos no cuadran');
+  };
+  try {
+    await probar(bytes);
+    return true;
+  } catch (e) {
+    await probar(anterior);
+    throw e;
+  }
 }
 
 type Item = { id: string; nombre: string; icono: string | null; subtipo: string | null };
@@ -74,6 +112,7 @@ const acciones = {
       gastosMes: gastosPorCategoria(b, mesDesde, p.hoy),
       proximos: compromisosPendientes(b).slice(0, 5),
       saldos: saldosPorCuenta(b, p.hoy),
+      monotributo: semaforo(b, p.hoy),
     };
   },
   catalogo(b: BaseDatos) {
@@ -86,9 +125,12 @@ const acciones = {
       tarjetas: cuentas.filter((c) => c.subtipo === 'tarjeta'),
     };
   },
-  /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). */
+  /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). Incluye las archivadas. */
   cuentas(b: BaseDatos, p: { hoy: FechaISO }) {
-    return saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo }));
+    const activas = saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo }));
+    const archivadas = b.todas<{ id: string; nombre: string; subtipo: string | null; icono: string | null }>(
+      "SELECT id, nombre, subtipo, icono FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 1 ORDER BY nombre");
+    return { activas, archivadas };
   },
   movimientos(b: BaseDatos, p: { limite?: number }) {
     return movimientos(b, p?.limite ?? 200);
@@ -99,6 +141,17 @@ const acciones = {
   },
   altaCuenta(b: BaseDatos, p: { datos: DatosAlta; hoy: FechaISO }) {
     return altaCuenta(b, p.datos, p.hoy);
+  },
+  editarCuenta(b: BaseDatos, p: { id: string; nombre: string; cierre_dia: number | null; vencimiento_dia: number | null }) {
+    editarCuenta(b, p.id, p);
+    return true;
+  },
+  archivarCuenta(b: BaseDatos, p: { id: string; archivar: boolean }) {
+    archivarCuenta(b, p.id, p.archivar);
+    return true;
+  },
+  cargarCuotasEnCurso(b: BaseDatos, p: { datos: Parameters<typeof cargarCuotasEnCurso>[1]; hoy: FechaISO }) {
+    return cargarCuotasEnCurso(b, p.datos, p.hoy);
   },
   registrarGasto(b: BaseDatos, p: Parameters<typeof registrarGasto>[1]) {
     return registrarGasto(b, p);
@@ -126,20 +179,44 @@ const acciones = {
     borrarCompromiso(b, p.id);
     return true;
   },
+  monotributo(b: BaseDatos, p: { hoy: FechaISO }) {
+    return { ...semaforo(b, p.hoy), letras: LETRAS };
+  },
+  guardarCategoriaMonotributo(b: BaseDatos, p: { letra: Letra | null }) {
+    guardarCategoria(b, p.letra);
+    return true;
+  },
+  preguntar(b: BaseDatos, p: { pregunta: string; hoy: FechaISO }) {
+    return responder(b, p.pregunta, p.hoy);
+  },
+  exportarCSV(b: BaseDatos, p: { desde: FechaISO; hasta: FechaISO }) {
+    return movimientosCSV(b, p.desde, p.hasta);
+  },
+  exportarBase() {
+    return pool!.exportFile(ARCHIVO);
+  },
   reiniciar(b: BaseDatos) {
     reiniciar(b);
     return true;
   },
 };
 
-export type Acciones = typeof acciones;
+/** Acciones asíncronas: reemplazan la base entera. */
+const accionesAsync = {
+  importarBase(_b: BaseDatos, p: { bytes: Uint8Array }) {
+    return restaurar(p.bytes);
+  },
+};
+
+export type Acciones = typeof acciones & typeof accionesAsync;
 
 self.onmessage = async (e: MessageEvent<{ id: number; accion: keyof Acciones; params?: unknown }>) => {
   const { id, accion, params } = e.data;
   try {
-    const b = await abrir();
-    const fn = acciones[accion] as (b: BaseDatos, p?: unknown) => unknown;
-    self.postMessage({ id, ok: true, res: fn(b, params) });
+    await abrir();
+    const b = db!; // siempre la conexión actual (restaurar una copia la reemplaza)
+    const fn = ({ ...acciones, ...accionesAsync })[accion] as (b: BaseDatos, p?: unknown) => unknown;
+    self.postMessage({ id, ok: true, res: await fn(b, params) });
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : String(err);
     const zod = err && typeof err === 'object' && 'issues' in err ? (err as { issues: { message: string }[] }).issues[0]?.message : undefined;

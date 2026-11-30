@@ -1,8 +1,68 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
 import { aCentavos, dinero } from '@/lib/formato';
-import { Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
+import { interpretar } from '@/core/texto';
+import { BOTON_2, Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
+
+/* Dictado: usa el reconocimiento de voz que trae el navegador (Web Speech API). */
+interface Reconocedor {
+  lang: string; interimResults: boolean; maxAlternatives: number;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void; stop(): void;
+}
+function crearReconocedor(): Reconocedor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: new () => Reconocedor; webkitSpeechRecognition?: new () => Reconocedor };
+  const C = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return C ? new C() : null;
+}
+
+function EntradaFrase({ frase, setFrase, alInterpretar }: { frase: string; setFrase: (s: string) => void; alInterpretar: (t: string, via: 'texto' | 'voz') => void }) {
+  const [escuchando, setEscuchando] = useState(false);
+  const [aviso, setAviso] = useState('');
+  const [hayVoz, setHayVoz] = useState(false);
+  const rec = useRef<Reconocedor | null>(null);
+  useEffect(() => { setHayVoz(crearReconocedor() !== null); return () => rec.current?.stop(); }, []);
+
+  function dictar() {
+    if (escuchando) { rec.current?.stop(); return; }
+    const r = crearReconocedor();
+    if (!r) return;
+    r.lang = 'es-AR'; r.interimResults = false; r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      const t = e.results[0]?.[0]?.transcript ?? '';
+      setFrase(t);
+      alInterpretar(t, 'voz');
+    };
+    r.onerror = (e) => setAviso(e.error === 'not-allowed' ? 'No hay permiso para usar el micrófono.' : e.error === 'no-speech' ? 'No te escuché. Probá de nuevo.' : 'No se pudo usar el dictado en este navegador.');
+    r.onend = () => setEscuchando(false);
+    rec.current = r;
+    setAviso('');
+    setEscuchando(true);
+    r.start();
+  }
+
+  return (
+    <div className="mb-4">
+      <div className="flex gap-2">
+        <input aria-label="Escribí el movimiento en una frase" className={`${CAMPO} flex-1 py-2.5 text-[15px]`}
+          placeholder="Ej.: 18.900 de nafta con Mercado Pago" value={frase} onChange={(e) => setFrase(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); alInterpretar(frase, 'texto'); } }} />
+        {hayVoz && (
+          <button type="button" onClick={dictar} aria-label={escuchando ? 'Dejar de escuchar' : 'Dictar el movimiento'} aria-pressed={escuchando}
+            className={`${BOTON_2} min-w-11 px-3 text-lg ${escuchando ? 'animate-pulse border-alerta' : ''}`}>{escuchando ? '⏹' : '🎤'}</button>
+        )}
+        <button type="button" onClick={() => alInterpretar(frase, 'texto')} disabled={!frase.trim()} className={`${BOTON_2} px-3 text-sm disabled:opacity-50`}>Completar</button>
+      </div>
+      {escuchando && <p className="mt-1 text-xs text-tenue">Escuchando… decí, por ejemplo: “gasté veinte mil en el súper con débito”.</p>}
+      {aviso && <p className="mt-1 text-xs text-alerta">{aviso}</p>}
+      {hayVoz && !escuchando && <p className="mt-1 text-[11px] text-tenue">El dictado usa el reconocimiento de voz del navegador: en Chrome, el audio se procesa en servidores de Google. Escribir no envía nada.</p>}
+    </div>
+  );
+}
 
 type Tipo = 'gasto' | 'ingreso' | 'transferencia' | 'cuotas';
 const PESTANAS: { tipo: Tipo; texto: string }[] = [
@@ -25,6 +85,26 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [descripcion, setDescripcion] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz'>('manual');
+  const [frase, setFrase] = useState('');
+  const [faltan, setFaltan] = useState<string[] | null>(null);
+
+  /** Completa el formulario a partir de una frase. No guarda: la persona revisa y confirma. */
+  function aplicarFrase(texto: string, via: 'texto' | 'voz') {
+    if (!catalogo || !texto.trim()) return;
+    const r = interpretar(texto, { categoriasGasto: catalogo.categoriasGasto, categoriasIngreso: catalogo.categoriasIngreso, cuentas: catalogo.medios }, hoy);
+    setTipo(r.tipo);
+    if (r.importe) setImporte(new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(r.importe / 100));
+    if (r.cuotas) setCuotas(String(r.cuotas));
+    if (r.categoriaId) setCategoriaId(r.categoriaId);
+    if (r.cuentaId) setCuentaId(r.cuentaId);
+    if (r.destinoId) setDestinoId(r.destinoId);
+    setFecha(r.fecha);
+    setDescripcion(r.descripcion);
+    setOrigen(via);
+    setFaltan(r.faltan);
+    setError('');
+  }
 
   if (!catalogo) return <Hoja titulo="Registrar" alCerrar={alCerrar}><p className="animate-pulse text-tenue">Cargando…</p></Hoja>;
 
@@ -45,10 +125,10 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setGuardando(true);
     try {
       if (tipo === 'gasto') {
-        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion });
+        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen });
         alGuardar(`Gasto guardado: ${dinero(centavos)}`);
       } else if (tipo === 'ingreso') {
-        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion });
+        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen });
         alGuardar(`Ingreso guardado: ${dinero(centavos)}`);
       } else if (tipo === 'transferencia') {
         if (!dst) throw new Error('Necesitás al menos dos cuentas');
@@ -70,6 +150,12 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
 
   return (
     <Hoja titulo="Registrar" alCerrar={alCerrar} alEnviar={guardar}>
+      <EntradaFrase frase={frase} setFrase={setFrase} alInterpretar={aplicarFrase} />
+      {faltan && (
+        <p className={`-mt-1 mb-3 rounded-xl px-3 py-2 text-xs ${faltan.length ? 'bg-atencion-suave text-atencion' : 'bg-suave text-tinta'}`}>
+          {faltan.length ? `Completé lo que entendí. Revisá: ${faltan.join(', ')}.` : 'Completé el formulario. Revisalo y tocá Guardar.'}
+        </p>
+      )}
       <div role="tablist" className="mb-4 grid grid-cols-4 gap-1 rounded-xl bg-suave p-1 text-[13px]">
         {PESTANAS.map((p) => (
           <button key={p.tipo} type="button" role="tab" aria-selected={tipo === p.tipo} onClick={() => { setTipo(p.tipo); setError(''); }}

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { pedir } from '@/lib/base';
+import { EVENTO_BASE_LISTA, pedir } from '@/lib/base';
 import { hoyAR } from '@/lib/formato';
 import { BOTON, BOTON_2, Tarjeta, fechaLarga } from '@/ui/comunes';
 import { Inicio } from '@/pantallas/Inicio';
@@ -9,9 +9,11 @@ import { Vencimientos } from '@/pantallas/Vencimientos';
 import { Cuentas } from '@/pantallas/Cuentas';
 import { HojaRegistrar } from '@/pantallas/HojaRegistrar';
 import { HojaCuenta } from '@/pantallas/HojaCuenta';
+import { Monotributo } from '@/pantallas/Monotributo';
+import { Asistente } from '@/pantallas/Asistente';
 
-type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas';
-const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas' };
+type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente';
+const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar' };
 const NAV: { p: Pantalla; icono: string; texto: string }[] = [
   { p: 'inicio', icono: '🏠', texto: 'Inicio' },
   { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
@@ -35,12 +37,17 @@ export default function App() {
       setVersion((v) => v + 1);
     } catch (e) {
       const m = (e as Error).message;
-      setError(m === 'OTRA_PESTANA' ? 'Cuentas Claras ya está abierta en otra pestaña. Cerrala y recargá esta.' : m);
+      setError(m === 'OTRA_PESTANA' ? 'Cuentas Claras ya está abierta en otra pestaña. Cuando la cierres, esta se activa sola.' : m);
       setEstado('error');
     }
   }, []);
 
-  useEffect(() => { refrescar(); }, [refrescar]);
+  useEffect(() => {
+    refrescar();
+    // Si estaba abierta en otra pestaña, esta se activa sola cuando la otra se cierra.
+    window.addEventListener(EVENTO_BASE_LISTA, refrescar);
+    return () => window.removeEventListener(EVENTO_BASE_LISTA, refrescar);
+  }, [refrescar]);
 
   // La pantalla queda en la dirección (#movimientos) para que recargar o "atrás" no te saque de donde estabas.
   useEffect(() => {
@@ -98,7 +105,9 @@ export default function App() {
             {pantalla === 'inicio' && <Inicio hoy={hoy} version={version} irA={irA} />}
             {pantalla === 'movimientos' && <Movimientos version={version} alCambiar={cambio} />}
             {pantalla === 'vencimientos' && <Vencimientos hoy={hoy} version={version} alCambiar={cambio} />}
-            {pantalla === 'cuentas' && <Cuentas hoy={hoy} version={version} alAgregar={() => setHoja('cuenta')} alReiniciar={empezarDeCero} />}
+            {pantalla === 'cuentas' && <Cuentas hoy={hoy} version={version} alAgregar={() => setHoja('cuenta')} alReiniciar={empezarDeCero} alCambiar={cambio} />}
+            {pantalla === 'monotributo' && <Monotributo hoy={hoy} version={version} alCambiar={cambio} />}
+            {pantalla === 'asistente' && <Asistente hoy={hoy} version={version} />}
           </>
         )}
         <p className="mt-6 px-2 text-center text-[11px] text-tenue">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>
