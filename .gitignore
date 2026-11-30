@@ -8,3 +8,4 @@ web/public/sqlite-wasm/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+web/.certs/
