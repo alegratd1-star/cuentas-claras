@@ -3,6 +3,7 @@ import { armar, partes, type FechaISO } from './fechas';
 import type { Cuenta } from './libro';
 import { aPagarHasta, cuotasFuturas, deudaTotal, type ResumenAPagar } from './tarjetas';
 import { apartadoEnMetas } from './metas';
+import { estimarGastoDiario, proyeccionDiaria } from './proyeccion';
 
 /**
  * Importe de un asiento expresado en pesos: si es en dólares, se convierte con la cotización GUARDADA
@@ -139,28 +140,29 @@ export interface Proyeccion {
   finDeMes: FechaISO;
   /** Disponible real tomando todo lo que vence hasta fin de mes. */
   disponibleFinDeMes: number;
-  /** Gastos del mes pagados con cuentas (sin tarjeta ni vencimientos), por día. */
+  /** Gasto de todos los días pagado con cuentas (sin tarjeta ni vencimientos), promedio de los últimos 30 días. */
   gastoDiario: number;
   diasRestantes: number;
-  /** Disponible a fin de mes si seguís gastando al mismo ritmo. Estimación. */
+  /** Cobros esperados hasta fin de mes que entran en la estimación. */
+  cobros: number;
+  /** Saldo a fin de mes si seguís gastando al mismo ritmo (la proyección diaria en su último día). Estimación. */
   estimado: number;
 }
 
 /**
- * Proyección simple de cierre de mes. Solo cuenta el gasto "del día a día" pagado con plata de tus cuentas:
- * lo pagado con tarjeta sale en el resumen (que ya se descuenta si vence este mes) y los vencimientos ya están incluidos.
+ * Proyección de cierre de mes: es la proyección diaria (A1) hasta el último día del mes. Solo cuenta el gasto
+ * "del día a día" pagado con plata de tus cuentas: lo pagado con tarjeta sale en el resumen y los vencimientos ya están incluidos.
  */
 export function proyeccionCierre(db: BaseDatos, hoy: FechaISO): Proyeccion {
   const { anio, mes, dia } = partes(hoy);
   const finDeMes = armar(anio, mes, 31);
   const d = disponibleReal(db, hoy, finDeMes);
-  const gastado = db.una<{ s: number | null }>(
-    `SELECT SUM(-a.importe) AS s FROM operaciones o JOIN asientos a ON a.operacion_id = o.id JOIN cuentas c ON c.id = a.cuenta_id
-      WHERE o.tipo = 'gasto' AND o.origen <> 'compromiso' AND c.tipo = 'activo' AND a.moneda = 'ARS' AND o.fecha BETWEEN ? AND ?`,
-    [armar(anio, mes, 1), hoy])?.s ?? 0;
-  const gastoDiario = Math.round(gastado / dia);
+  const gastoDiario = estimarGastoDiario(db, hoy);
   const diasRestantes = partes(finDeMes).dia - dia;
-  return { finDeMes, disponibleFinDeMes: d.disponible, gastoDiario, diasRestantes, estimado: d.disponible - gastoDiario * diasRestantes };
+  if (diasRestantes === 0) return { finDeMes, disponibleFinDeMes: d.disponible, gastoDiario, diasRestantes, cobros: 0, estimado: d.disponible };
+  const p = proyeccionDiaria(db, hoy, diasRestantes, { gastoDiario });
+  const cobros = p.puntos.flatMap((x) => x.movimientos).filter((m) => m.tipo === 'cobro').reduce((s, m) => s + m.importe, 0);
+  return { finDeMes, disponibleFinDeMes: d.disponible, gastoDiario, diasRestantes, cobros, estimado: p.final };
 }
 
 export interface ResumenMes {

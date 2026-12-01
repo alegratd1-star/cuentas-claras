@@ -67,7 +67,7 @@ function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: str
   );
 }
 
-export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario') => void }) {
+export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -95,12 +95,26 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
           <dt className="font-bold text-tinta">Disponible real</dt><dd className="text-right font-bold text-tinta">{dinero(d.disponible)}</dd>
         </dl>
         {panel.proyeccion.diasRestantes > 0 && (
-          <p className="mt-3 rounded-xl bg-suave px-3 py-2 text-[13px] text-tenue">
+          <button type="button" onClick={() => irA('proyeccion')} className="mt-3 block w-full rounded-xl bg-suave px-3 py-2 text-left text-[13px] text-tenue">
             📈 Si seguís gastando como hasta ahora (unos {dinero(panel.proyeccion.gastoDiario)} por día de tus cuentas), llegarías a fin de mes con
-            {' '}<b className={`num ${panel.proyeccion.estimado < 0 ? 'text-alerta' : 'text-tinta'}`}>{dinero(panel.proyeccion.estimado)}</b>. Es una estimación.
-          </p>
+            {' '}<b className={`num ${panel.proyeccion.estimado < 0 ? 'text-alerta' : 'text-tinta'}`}>{dinero(panel.proyeccion.estimado)}</b>
+            {panel.proyeccion.cobros > 0 ? `, contando ${dinero(panel.proyeccion.cobros)} que esperás cobrar` : ''}. Es una estimación.
+            {' '}<span className="font-semibold text-positivo">Ver día por día ›</span>
+          </button>
         )}
       </Tarjeta>
+
+      {panel.saldoBajo?.primerDiaBajo && (
+        <button type="button" onClick={() => irA('proyeccion')}
+          className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-alerta bg-superficie px-4 py-3 text-left text-alerta">
+          <span className="text-lg">⚠️</span>
+          <span className="flex-1 text-sm">
+            <b>El {diaMes(panel.saldoBajo.primerDiaBajo.fecha)} te quedarías con {dinero(panel.saldoBajo.primerDiaBajo.saldo)}</b>
+            {panel.saldoBajo.umbral > 0 ? `, menos de tu mínimo de ${dinero(panel.saldoBajo.umbral)}` : ''}, con lo agendado y tu gasto de cada día.
+          </span>
+          <span aria-hidden>›</span>
+        </button>
+      )}
 
       {panel.disponible.dolares.saldos.length > 0 && (
         <Tarjeta titulo="Tus dólares">

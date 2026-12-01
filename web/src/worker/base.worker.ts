@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
 import { avisos, descartarAviso } from '@/core/avisos';
 import { calendarioDelMes } from '@/core/calendario';
+import { guardarUmbralSaldoBajo, proyeccionDiaria } from '@/core/proyeccion';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -28,6 +29,8 @@ import { detectarColumnas, importarFilas, leerCSV, posiblesDuplicados, proponerI
 import { sumarDias, type FechaISO } from '@/core/fechas';
 
 const ARCHIVO = '/cuentas-claras.sqlite3';
+/** Días que mira la alerta de saldo bajo de Inicio. */
+const DIAS_ALERTA = 30;
 
 type Sqlite3 = Awaited<ReturnType<typeof sqlite3InitModuleTipo>>;
 type Pool = Awaited<ReturnType<Sqlite3['installOpfsSAHPoolVfs']>>;
@@ -156,7 +159,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
-  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso',
+  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -188,6 +191,7 @@ const acciones = {
       presupuesto: estadoPresupuesto(b, mesDe(p.hoy)),
       metas: estadoMetas(b, p.hoy),
       avisos: avisos(b, p.hoy),
+      saldoBajo: (({ primerDiaBajo, umbral, gastoDiario }) => ({ primerDiaBajo, umbral, gastoDiario }))(proyeccionDiaria(b, p.hoy, DIAS_ALERTA)),
     };
   },
   catalogo(b: BaseDatos) {
@@ -247,6 +251,13 @@ const acciones = {
   },
   anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
     anularOperacion(b, p.id, p.motivo ?? '');
+    return true;
+  },
+  proyeccion(b: BaseDatos, p: { hoy: FechaISO; dias: number }) {
+    return proyeccionDiaria(b, p.hoy, p.dias);
+  },
+  guardarUmbralSaldoBajo(b: BaseDatos, p: { centavos: number }) {
+    guardarUmbralSaldoBajo(b, p.centavos);
     return true;
   },
   calendario(b: BaseDatos, p: { anio: number; mes: number; hoy: FechaISO }) {
