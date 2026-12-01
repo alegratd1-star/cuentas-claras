@@ -12,6 +12,16 @@ export function dinero(centavos: number, conSigno = false, moneda: 'ARS' | 'USD'
   return `${centavos < 0 ? '−' : '+'} ${s}`;
 }
 
+const pesosExactos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Como `dinero`, pero muestra los centavos de los pesos cuando los hay (para conciliar y repartir al centavo). */
+export function dineroExacto(centavos: number, conSigno = false, moneda: 'ARS' | 'USD' = 'ARS'): string {
+  if (moneda === 'USD' || centavos % 100 === 0) return dinero(centavos, conSigno, moneda);
+  const s = pesosExactos.format(Math.abs(centavos) / 100).replace(/ /g, ' ');
+  if (!conSigno) return centavos < 0 ? `− ${s}` : s;
+  return `${centavos < 0 ? '−' : '+'} ${s}`;
+}
+
 /** "2026-12-09" → "9/12". */
 export function diaMes(f: string): string {
   const [, m, d] = f.split('-');

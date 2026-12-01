@@ -1,9 +1,9 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { pedir } from '@/lib/base';
-import { dinero } from '@/lib/formato';
+import { aCentavos, dinero, dineroExacto } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
-import { BOTON, BOTON_2, CAMPO, Cargando, Icono, Tarjeta, useCatalogo } from '@/ui/comunes';
+import { BOTON, BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Tarjeta, useCatalogo } from '@/ui/comunes';
 import { diaMes } from '@/lib/formato';
 import { HojaAprender } from './HojaAprender';
 
@@ -54,6 +54,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   const [abierto, setAbierto] = useState<string>();
   // Después de corregir una categoría se ofrece aprender la regla (solo si la persona confirma).
   const [aprender, setAprender] = useState<string>();
+  const [dividiendo, setDividiendo] = useState<Movimiento>();
 
   const catalogo = useCatalogo();
   const cargar = useCallback(() => pedir('movimientos', { limite: 300 }).then(setLista), []);
@@ -86,6 +87,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   return (
     <>
       <BandejaRevision version={version} alCambiar={alCambiar} alCorregir={setAprender} />
+      {dividiendo && <HojaDividir m={dividiendo} alCerrar={() => setDividiendo(undefined)} alGuardar={(t) => { setDividiendo(undefined); setAbierto(undefined); alCambiar(t); }} />}
       {aprender && <HojaAprender operacionId={aprender} alCerrar={() => setAprender(undefined)} alCambiar={(t) => { setAprender(undefined); alCambiar(t); }} />}
       <input type="search" aria-label="Buscar movimientos" placeholder="🔍 Buscar por detalle, categoría o cuenta"
         className="mt-3 w-full rounded-xl border border-linea bg-superficie px-3 py-3 text-base" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
@@ -113,15 +115,22 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
                   </p>
                 </button>
                 {abierto === m.id && catalogo && (m.tipo === 'gasto' || m.tipo === 'ingreso' || m.tipo === 'compra_cuotas') && (
-                  <label className="block pb-2 text-xs text-tenue">Categoría
-                    <select className={`${CAMPO} mt-1 py-2 text-sm`}
-                      value={(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).find((c) => c.nombre === m.categoria)?.id ?? ''}
-                      onChange={(e) => recategorizar(m, e.target.value)}>
-                      {(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).map((c) => (
-                        <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="pb-2">
+                    {m.partes <= 1 && (
+                      <label className="block text-xs text-tenue">Categoría
+                        <select className={`${CAMPO} mt-1 py-2 text-sm`}
+                          value={(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).find((c) => c.nombre === m.categoria)?.id ?? ''}
+                          onChange={(e) => recategorizar(m, e.target.value)}>
+                          {(m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto).map((c) => (
+                            <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <button type="button" onClick={() => setDividiendo(m)} className="mt-2 text-sm font-semibold text-positivo">
+                      {m.partes > 1 ? `✂️ Editar reparto (${m.partes} categorías)` : '✂️ Dividir en varias categorías'}
+                    </button>
+                  </div>
                 )}
                 {abierto === m.id && (
                   <div className="flex items-center justify-between gap-2 pb-3">
@@ -139,6 +148,71 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
     </>
   );
 }
+
+/** Reparte un gasto o ingreso entre categorías. Las partes tienen que sumar exactamente el total. */
+function HojaDividir({ m, alCerrar, alGuardar }: { m: Movimiento; alCerrar: () => void; alGuardar: (t: string) => void }) {
+  const catalogo = useCatalogo();
+  const total = Math.abs(m.importe);
+  const [filas, setFilas] = useState<{ categoriaId: string; texto: string }[]>();
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const aTexto = (c: number) => new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c / 100);
+  useEffect(() => {
+    pedir('repartoActual', { id: m.id }).then((r) => {
+      const base = r.map((p) => ({ categoriaId: p.categoriaId, texto: aTexto(p.importe) }));
+      // Si todavía no está dividido, se propone una segunda fila vacía.
+      setFilas(base.length === 1 ? [...base, { categoriaId: '', texto: '' }] : base);
+    });
+  }, [m.id]);
+  if (!filas || !catalogo) return null;
+
+  const opciones = m.tipo === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto;
+  const importes = filas.map((f) => aCentavos(f.texto));
+  const usadas = filas.filter((f, i) => f.categoriaId && importes[i]);
+  const asignado = importes.reduce<number>((s, v) => s + (v ?? 0), 0);
+  const resta = total - asignado;
+  const cambiar = (i: number, cambio: Partial<{ categoriaId: string; texto: string }>) => setFilas(filas.map((f, j) => (j === i ? { ...f, ...cambio } : f)));
+
+  async function guardar() {
+    setError('');
+    if (filas!.some((f, i) => (f.categoriaId && !importes[i]) || (!f.categoriaId && f.texto.trim()))) { setError('Cada parte necesita categoría e importe'); return; }
+    if (!usadas.length) { setError('Elegí al menos una categoría'); return; }
+    if (resta !== 0) { setError(resta > 0 ? `Falta repartir ${dineroExacto(resta, false, m.moneda)}` : `Te pasaste por ${dineroExacto(-resta, false, m.moneda)}`); return; }
+    setGuardando(true);
+    try {
+      await pedir('dividirMovimiento', { id: m.id, partes: usadas.map((f) => ({ categoriaId: f.categoriaId, importe: aCentavos(f.texto)! })) });
+      alGuardar(usadas.length > 1 ? `Repartido en ${usadas.length} categorías` : 'Categoría actualizada');
+    } catch (e) { setError((e as Error).message); setGuardando(false); }
+  }
+
+  return (
+    <Hoja titulo="Dividir en categorías" alCerrar={alCerrar} alEnviar={guardar}>
+      <p className="mb-3 text-sm text-tenue">“{m.descripcion || m.categoria}” por <b className="num text-tinta">{dineroExacto(total, false, m.moneda)}</b>. Sigue siendo un solo movimiento: solo cambia en qué categorías cuenta.</p>
+      {filas.map((f, i) => (
+        <div key={i} className="mb-2 flex gap-2">
+          <select aria-label={`Categoría de la parte ${i + 1}`} className={`${SIN_ANCHO} min-w-0 flex-1 py-2 text-sm`} value={f.categoriaId} onChange={(e) => cambiar(i, { categoriaId: e.target.value })}>
+            <option value="">Elegí categoría</option>
+            {opciones.map((c) => <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>)}
+          </select>
+          <input aria-label={`Importe de la parte ${i + 1}`} className={`${SIN_ANCHO} num w-28 shrink-0 py-2 text-right text-sm`} inputMode="decimal" placeholder="0,00" value={f.texto}
+            onChange={(e) => cambiar(i, { texto: e.target.value })} />
+          {filas.length > 1 && (
+            <button type="button" aria-label={`Quitar la parte ${i + 1}`} className="px-1 text-tenue" onClick={() => setFilas(filas.filter((_, j) => j !== i))}>✕</button>
+          )}
+        </div>
+      ))}
+      <div className="mb-3 flex items-center justify-between text-sm">
+        <button type="button" className="font-semibold text-positivo" onClick={() => setFilas([...filas, { categoriaId: '', texto: resta > 0 ? aTexto(resta) : '' }])}>＋ Otra categoría</button>
+        <span className={`num ${resta === 0 ? 'text-positivo' : 'text-alerta'}`}>{resta === 0 ? 'Cuadra ✓' : resta > 0 ? `Falta ${dineroExacto(resta, false, m.moneda)}` : `Sobra ${dineroExacto(-resta, false, m.moneda)}`}</span>
+      </div>
+      <MensajeError texto={error} />
+      <Botones guardando={guardando} alCancelar={alCerrar} />
+    </Hoja>
+  );
+}
+
+// Campos en fila: sin el ancho completo de CAMPO, para que el selector y el importe se repartan el lugar.
+const SIN_ANCHO = CAMPO.replace("w-full ", "");
 
 type Anulada = ReturnType<Acciones['papelera']>[number];
 

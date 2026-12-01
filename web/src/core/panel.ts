@@ -102,6 +102,8 @@ export interface Movimiento {
   cotizacion: number | null;
   /** Origen de lo importado o escaneado (archivo#fila o CUIT-tipo-pv-número). */
   referencia: string | null;
+  /** En cuántas categorías está repartido (1 si no está dividido; 0 si es entre cuentas). */
+  partes: number;
 }
 
 /** Lista de movimientos para la pantalla, con el importe visto desde el bolsillo del usuario. */
@@ -122,8 +124,10 @@ export function movimientos(db: BaseDatos, limite = 50): Movimiento[] {
             END AS moneda,
             o.cotizacion AS cotizacion,
             o.ref_valor AS referencia,
-            (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoria,
-            (SELECT c.icono FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoriaIcono,
+            (SELECT group_concat(x.nombre, ' + ') FROM (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
+                WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') ORDER BY ABS(a.importe) DESC, c.nombre) x) AS categoria,
+            (SELECT c.icono FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') ORDER BY ABS(a.importe) DESC, c.nombre LIMIT 1) AS categoriaIcono,
+            (SELECT COUNT(*) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso')) AS partes,
             (SELECT group_concat(c.nombre, ' → ') FROM (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
                 WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo') ORDER BY a.importe) c) AS cuenta,
             (SELECT cuotas || ' cuotas' FROM planes_cuotas WHERE operacion_id = o.id) AS cuotas

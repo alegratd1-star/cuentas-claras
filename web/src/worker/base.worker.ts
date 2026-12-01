@@ -7,11 +7,12 @@ import { sembrarCategorias } from '@/core/plan-de-cuentas';
 import { cargarEjemplo } from '@/core/ejemplo';
 import {
   anularOperacion, archivarCuenta, borrarCompromiso, cambiarCategoria, comprobanteYaCargado, crearCompromiso, editarCuenta, ErrorContable, marcarRevisada, pagarCompromiso, papelera, paraRevisar,
-  restaurarOperacion, vencimientosQueUsan, registrarCompraEnCuotas, registrarGasto, registrarIngreso, registrarTransferencia,
+  restaurarOperacion, vencimientosQueUsan, registrarCompraEnCuotas, dividirMovimiento, repartoActual, registrarGasto, registrarIngreso, registrarTransferencia,
 } from '@/core/libro';
 import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/core/alta';
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, proyeccionCierre, resumenMes, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
 import { deudaTotal } from '@/core/tarjetas';
+import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -153,7 +154,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
-  'restaurarOperacion',
+  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -199,7 +200,8 @@ const acciones = {
   },
   /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). Incluye las archivadas. */
   cuentas(b: BaseDatos, p: { hoy: FechaISO }) {
-    const activas = saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo }));
+    const conciliadas = ultimasConciliaciones(b);
+    const activas = saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo, conciliadaAl: conciliadas[c.id] ?? null }));
     const archivadas = b.todas<{ id: string; nombre: string; subtipo: string | null; icono: string | null }>(
       "SELECT id, nombre, subtipo, icono FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 1 ORDER BY nombre");
     return { activas, archivadas };
@@ -383,6 +385,22 @@ const acciones = {
   cambiarCategoria(b: BaseDatos, p: { id: string; categoriaId: string }) {
     cambiarCategoria(b, p.id, p.categoriaId);
     return true;
+  },
+  repartoActual(b: BaseDatos, p: { id: string }) {
+    return repartoActual(b, p.id);
+  },
+  dividirMovimiento(b: BaseDatos, p: { id: string; partes: { categoriaId: string; importe: number }[] }) {
+    dividirMovimiento(b, p.id, p.partes);
+    return true;
+  },
+  saldoAl(b: BaseDatos, p: { cuentaId: string; fecha: FechaISO }) {
+    return saldoAl(b, p.cuentaId, p.fecha);
+  },
+  conciliarSaldo(b: BaseDatos, p: { cuentaId: string; fecha: FechaISO; saldoDeclarado: number }) {
+    return conciliarSaldo(b, p);
+  },
+  conciliaciones(b: BaseDatos, p: { cuentaId: string }) {
+    return conciliaciones(b, p.cuentaId);
   },
   resumenMes(b: BaseDatos, p: { desde: FechaISO; hasta: FechaISO }) {
     return { ...resumenMes(b, p.desde, p.hasta), monotributo: semaforo(b, p.hasta), proximos: compromisosPendientes(b).slice(0, 8) };

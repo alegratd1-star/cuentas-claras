@@ -248,6 +248,8 @@ export function marcarRevisada(db: BaseDatos, operacionId: string): void {
 export function cambiarCategoria(db: BaseDatos, operacionId: string, categoriaId: string): void {
   const nueva = obtenerCuenta(db, categoriaId);
   db.transaccion(() => {
+    const partes = repartoActual(db, operacionId);
+    if (partes.length > 1) throw new ErrorContable('Ese movimiento está dividido en varias categorías: editá el reparto');
     const actual = db.una<{ id: number; cuenta_id: string; tipo: string }>(
       `SELECT a.id, a.cuenta_id, c.tipo FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
         WHERE a.operacion_id = ? AND c.tipo IN ('gasto','ingreso')`, [operacionId]);
@@ -256,6 +258,62 @@ export function cambiarCategoria(db: BaseDatos, operacionId: string, categoriaId
     db.ejecutar('UPDATE asientos SET cuenta_id = ? WHERE id = ?', [categoriaId, actual.id]);
     db.ejecutar('UPDATE operaciones SET revisada = 1 WHERE id = ?', [operacionId]);
     auditar(db, 'cambiar_categoria', { operacion: operacionId, antes: actual.cuenta_id, despues: categoriaId });
+  });
+}
+
+/* ---------- Dividir un movimiento en varias categorías ---------- */
+
+export interface ParteReparto { categoriaId: string; categoria: string; icono: string | null; importe: number }
+
+/** Cómo está repartido hoy un gasto o ingreso entre categorías (importes positivos, el mayor primero). */
+export function repartoActual(db: BaseDatos, operacionId: string): ParteReparto[] {
+  return db.todas<ParteReparto>(
+    `SELECT c.id AS categoriaId, c.nombre AS categoria, c.icono, ABS(a.importe) AS importe
+       FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
+      WHERE a.operacion_id = ? AND c.tipo IN ('gasto','ingreso') ORDER BY ABS(a.importe) DESC, c.nombre`, [operacionId]);
+}
+
+/**
+ * Reparte un gasto o ingreso entre varias categorías (por ejemplo, una compra del súper con farmacia).
+ * Es UNA sola operación: cambian solo los asientos de categoría, que tienen que sumar exactamente el total.
+ * La cuenta de pago, la fecha, la cotización y las cuotas quedan iguales. Con una sola parte, vuelve a una categoría.
+ */
+export function dividirMovimiento(db: BaseDatos, operacionId: string, partes: { categoriaId: string; importe: number }[]): void {
+  if (!partes.length) throw new ErrorContable('Indicá al menos una categoría');
+  db.transaccion(() => {
+    const actuales = db.todas<{ id: number; cuenta_id: string; importe: number; moneda: Moneda; tipo: string }>(
+      `SELECT a.id, a.cuenta_id, a.importe, a.moneda, c.tipo FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
+        WHERE a.operacion_id = ? AND c.tipo IN ('gasto','ingreso')`, [operacionId]);
+    if (!actuales.length) throw new ErrorContable('Ese movimiento no tiene categoría (es un movimiento entre cuentas)');
+    const tipo = actuales[0].tipo;
+    const moneda = actuales[0].moneda;
+    if (actuales.some((a) => a.tipo !== tipo || a.moneda !== moneda)) throw new ErrorContable('Ese movimiento no se puede dividir');
+    const total = actuales.reduce((s, a) => s + a.importe, 0);
+    const signo = Math.sign(total);
+
+    // Partes de la misma categoría se juntan; cada importe es positivo y en centavos.
+    const porCategoria = new Map<string, number>();
+    for (const p of partes) {
+      if (!Number.isInteger(p.importe) || p.importe <= 0) throw new ErrorContable('Cada parte tiene que ser un importe mayor a 0');
+      const cat = obtenerCuenta(db, p.categoriaId);
+      if (cat.tipo !== tipo) throw new ErrorContable(tipo === 'gasto' ? 'Todas las partes tienen que ser categorías de gastos' : 'Todas las partes tienen que ser categorías de ingresos');
+      porCategoria.set(p.categoriaId, (porCategoria.get(p.categoriaId) ?? 0) + p.importe);
+    }
+    const suma = [...porCategoria.values()].reduce((s, v) => s + v, 0);
+    if (suma !== Math.abs(total)) throw new ErrorContable(`Las partes suman ${suma / 100} y el movimiento es de ${Math.abs(total) / 100}: tienen que dar lo mismo`);
+
+    db.ejecutar(`DELETE FROM asientos WHERE id IN (${actuales.map(() => '?').join(',')})`, actuales.map((a) => a.id));
+    for (const [categoriaId, importe] of porCategoria) {
+      db.ejecutar('INSERT INTO asientos(operacion_id, cuenta_id, importe, moneda) VALUES (?,?,?,?)', [operacionId, categoriaId, signo * importe, moneda]);
+    }
+    const control = db.todas<{ s: number }>('SELECT SUM(importe) AS s FROM asientos WHERE operacion_id = ? GROUP BY moneda', [operacionId]);
+    if (control.some((c) => c.s !== 0)) throw new ErrorContable('Control de partida doble fallido');
+    db.ejecutar('UPDATE operaciones SET revisada = 1 WHERE id = ?', [operacionId]);
+    auditar(db, 'dividir_movimiento', {
+      operacion: operacionId,
+      antes: actuales.map((a) => ({ categoriaId: a.cuenta_id, importe: Math.abs(a.importe) })),
+      despues: [...porCategoria].map(([categoriaId, importe]) => ({ categoriaId, importe })),
+    });
   });
 }
 

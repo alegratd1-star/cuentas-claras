@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
-import { aCentavos, dinero } from '@/lib/formato';
+import { aCentavos, diaMes, dinero, dineroExacto } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta } from '@/ui/comunes';
 import { HojaCotizaciones } from './HojaCotizaciones';
@@ -19,6 +19,7 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   const [editando, setEditando] = useState<Cuenta>();
   const [cuotas, setCuotas] = useState(false);
   const [dolar, setDolar] = useState(false);
+  const [conciliando, setConciliando] = useState<Cuenta>();
   const cargar = useCallback(() => pedir('cuentas', { hoy }).then(setDatos), [hoy]);
   useEffect(() => { cargar(); }, [cargar, version]);
 
@@ -27,7 +28,7 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   const tarjetas = datos.activas.filter((c) => c.subtipo === 'tarjeta');
   const prestamos = datos.activas.filter((c) => c.subtipo === 'prestamo' || c.subtipo === 'deuda');
   const agregar = <button type="button" onClick={alAgregar} className="text-sm font-semibold text-positivo">＋ Agregar</button>;
-  const listo = (t: string) => { setEditando(undefined); setCuotas(false); alCambiar(t); };
+  const listo = (t: string) => { setEditando(undefined); setCuotas(false); setConciliando(undefined); alCambiar(t); };
 
   return (
     <>
@@ -76,7 +77,8 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
       <TusDatos hoy={hoy} alCambiar={alCambiar} alReiniciar={alReiniciar} />
 
       {editando && <HojaEditar hoy={hoy} cuenta={editando} otras={datos.activas.filter((c) => c.id !== editando.id && (c.tipo === 'activo' || c.tipo === 'pasivo') && c.moneda === editando.moneda)}
-        alCerrar={() => setEditando(undefined)} alGuardar={listo} />}
+        alCerrar={() => setEditando(undefined)} alGuardar={listo} alConciliar={() => { setConciliando(editando); setEditando(undefined); }} />}
+      {conciliando && <HojaConciliar hoy={hoy} cuenta={conciliando} alCerrar={() => setConciliando(undefined)} alGuardar={listo} />}
       {dolar && <HojaCotizaciones hoy={hoy} alCerrar={() => setDolar(false)} alCambiar={alCambiar} />}
       {cuotas && <HojaCuotasEnCurso hoy={hoy} tarjetas={tarjetas} alCerrar={() => setCuotas(false)} alGuardar={listo} />}
     </>
@@ -87,14 +89,82 @@ function FilaCuenta({ c, detalle, alTocar }: { c: Cuenta; detalle: string; alToc
   return (
     <button type="button" onClick={alTocar} className="flex w-full items-center gap-3 border-b border-linea py-2.5 text-left last:border-0">
       <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
-      <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.nombre}</p><p className="truncate text-[12.5px] text-tenue">{detalle}</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.nombre}</p><p className="truncate text-[12.5px] text-tenue">{detalle}{c.conciliadaAl ? ` · ⚖️ conciliada al ${diaMes(c.conciliadaAl)}` : ''}</p></div>
       <p className={`num font-semibold ${c.tipo === 'activo' && c.saldo < 0 ? 'text-alerta' : ''}`}>{dinero(c.saldo, false, c.moneda)}</p>
       <span className="text-tenue" aria-hidden>›</span>
     </button>
   );
 }
 
-function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar }: { hoy: string; cuenta: Cuenta; otras: Cuenta[]; alCerrar: () => void; alGuardar: (t: string) => void }) {
+/**
+ * Conciliar: la persona escribe el saldo que ve en su banco, billetera o resumen. Si no coincide con el de
+ * la app, se registra un ajuste visible por la diferencia (no es gasto ni ingreso). Nada se graba sin confirmar.
+ */
+function HojaConciliar({ hoy, cuenta, alCerrar, alGuardar }: { hoy: string; cuenta: Cuenta; alCerrar: () => void; alGuardar: (t: string) => void }) {
+  const esDeuda = cuenta.tipo === 'pasivo';
+  const [fecha, setFecha] = useState(hoy);
+  const [texto, setTexto] = useState('');
+  const [saldoApp, setSaldoApp] = useState<number>();
+  const [historial, setHistorial] = useState<ReturnType<Acciones['conciliaciones']>>([]);
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { if (fecha) pedir('saldoAl', { cuentaId: cuenta.id, fecha }).then(setSaldoApp).catch(() => setSaldoApp(undefined)); }, [cuenta.id, fecha]);
+  useEffect(() => { pedir('conciliaciones', { cuentaId: cuenta.id }).then(setHistorial); }, [cuenta.id]);
+
+  const negativo = texto.trim().startsWith('-');
+  const absoluto = aCentavos(texto.trim().replace(/^-/, ''));
+  const declarado = absoluto == null ? null : negativo ? -absoluto : absoluto;
+  const diferencia = declarado != null && saldoApp != null ? declarado - saldoApp : null;
+
+  async function guardar() {
+    setError('');
+    if (declarado == null) { setError('Escribí el saldo, por ejemplo 125.430,50 (con un "-" adelante si está en negativo)'); return; }
+    setGuardando(true);
+    try {
+      const r = await pedir('conciliarSaldo', { cuentaId: cuenta.id, fecha, saldoDeclarado: declarado });
+      alGuardar(r.diferencia === 0 ? `${cuenta.nombre}: el saldo coincide` : `${cuenta.nombre}: ajuste de ${dineroExacto(r.diferencia, true, cuenta.moneda)} registrado`);
+    } catch (e) { setError((e as Error).message); setGuardando(false); }
+  }
+
+  return (
+    <Hoja titulo={`Conciliar · ${cuenta.nombre}`} alCerrar={alCerrar} alEnviar={guardar}>
+      <p className="mb-3 text-sm text-tenue">{esDeuda ? 'Mirá en tu resumen o home banking cuánto debés a esa fecha' : 'Mirá en tu home banking o billetera el saldo a esa fecha'} y escribilo acá.</p>
+      <div className="mb-3 grid grid-cols-2 gap-3">
+        <label className="block text-sm">Fecha
+          <input type="date" className={`${CAMPO} mt-1`} value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label className="block text-sm">{esDeuda ? 'Lo que debés' : 'Saldo real'}
+          <input className={`${CAMPO} num mt-1`} inputMode="decimal" placeholder="0,00" value={texto} onChange={(e) => setTexto(e.target.value)} />
+        </label>
+      </div>
+      <div className="mb-3 rounded-xl bg-suave px-3 py-2 text-sm">
+        <p className="flex justify-between"><span>En la app al {diaMes(fecha || hoy)}</span><span className="num font-semibold">{saldoApp == null ? '…' : dineroExacto(saldoApp, false, cuenta.moneda)}</span></p>
+        {diferencia != null && (
+          <p className="mt-1 flex justify-between"><span>Diferencia</span>
+            <span className={`num font-semibold ${diferencia === 0 ? 'text-positivo' : 'text-alerta'}`}>{diferencia === 0 ? 'Coincide ✓' : dineroExacto(diferencia, true, cuenta.moneda)}</span></p>
+        )}
+        {diferencia != null && diferencia !== 0 && (
+          <p className="mt-1 text-xs text-tenue">Se registra un ajuste por esa diferencia en “Diferencias de conciliación”. No cuenta como gasto ni ingreso, se ve en Movimientos y se puede anular. Antes de ajustar, conviene revisar si falta cargar algún movimiento.</p>
+        )}
+      </div>
+      <MensajeError texto={error} />
+      <Botones guardando={guardando} texto={diferencia ? 'Registrar ajuste' : 'Guardar'} alCancelar={alCerrar} />
+      {historial.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Conciliaciones anteriores</p>
+          {historial.slice(0, 6).map((k) => (
+            <p key={k.id} className="flex justify-between border-b border-linea py-1.5 text-sm last:border-0">
+              <span>{diaMes(k.fecha)}{k.ajusteAnulado ? ' · ajuste anulado' : ''}</span>
+              <span className="num text-tenue">{k.diferencia === 0 ? 'coincidía' : dineroExacto(k.diferencia, true, k.moneda)}</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </Hoja>
+  );
+}
+
+function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar, alConciliar }: { hoy: string; cuenta: Cuenta; otras: Cuenta[]; alCerrar: () => void; alGuardar: (t: string) => void; alConciliar: () => void }) {
   const esTarjeta = cuenta.subtipo === 'tarjeta';
   const [nombre, setNombre] = useState(cuenta.nombre);
   const [cierre, setCierre] = useState(String(cuenta.cierre_dia ?? ''));
@@ -127,6 +197,9 @@ function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar }: { hoy: string; 
 
   return (
     <Hoja titulo="Editar cuenta" alCerrar={alCerrar} alEnviar={guardar}>
+      {cuenta.subtipo !== 'prestamo' && cuenta.subtipo !== 'deuda' && (
+        <button type="button" onClick={alConciliar} className={`${BOTON_2} mb-3 w-full text-sm`}>⚖️ Conciliar con el saldo real</button>
+      )}
       <label className="mb-3 block text-sm">Nombre
         <input className={`${CAMPO} mt-1`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
       </label>

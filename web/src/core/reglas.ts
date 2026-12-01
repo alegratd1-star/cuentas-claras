@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { BaseDatos } from './db';
-import { cambiarCategoria, ErrorContable, obtenerCuenta } from './libro';
+import { cambiarCategoria, ErrorContable, obtenerCuenta, repartoActual } from './libro';
 import { categoriaDeGastoMencionada, normalizar } from './texto';
 
 /*
@@ -170,6 +170,7 @@ export function proponerRegla(db: BaseDatos, operacionId: string): PropuestaRegl
             (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo') LIMIT 1) AS cuenta
        FROM operaciones o WHERE o.id = ?`, [operacionId]);
   if (!op?.categoriaId || (op.tipo !== 'gasto' && op.tipo !== 'ingreso')) return null;
+  if (repartoActual(db, operacionId).length > 1) return null; // un movimiento dividido no enseña una regla
   const clave = comercioPrincipal(op.descripcion);
   if (clave.length < 2) return null;
   const yaExiste = !!db.una('SELECT 1 FROM reglas_categoria WHERE clave = ? AND categoria_id = ? AND activa = 1', [clave, op.categoriaId]);
@@ -184,7 +185,10 @@ export function anterioresQueCoinciden(db: BaseDatos, reglaId: string): { id: st
     `SELECT o.id, o.fecha, o.descripcion, c.nombre AS categoria, c.id AS categoriaId,
             (SELECT x.id FROM asientos b JOIN cuentas x ON x.id = b.cuenta_id WHERE b.operacion_id = o.id AND x.tipo IN ('activo','pasivo') LIMIT 1) AS cuentaId
        FROM operaciones o JOIN asientos a ON a.operacion_id = o.id JOIN cuentas c ON c.id = a.cuenta_id
-      WHERE c.tipo = ? ORDER BY o.fecha DESC`, [r.tipo_cat]);
+      WHERE c.tipo = ?
+        -- los movimientos divididos se respetan: la regla no pisa un reparto hecho a mano
+        AND (SELECT COUNT(*) FROM asientos b JOIN cuentas x ON x.id = b.cuenta_id WHERE b.operacion_id = o.id AND x.tipo IN ('gasto','ingreso')) = 1
+      ORDER BY o.fecha DESC`, [r.tipo_cat]);
   return ops.filter((o) => o.categoriaId !== r.categoria_id && coincide(r, o.descripcion, o.cuentaId, null))
     .map(({ id, fecha, descripcion, categoria }) => ({ id, fecha, descripcion, categoria }));
 }
