@@ -136,6 +136,9 @@ function HojaPagar({ hoy, compromiso, alCerrar, alGuardar }: { hoy: string; comp
     const centavos = aCentavos(importe);
     if (!centavos) { setError('Escribí un importe válido'); return; }
     if (!cta) { setError('Primero cargá una cuenta en Cuentas'); return; }
+    // Pagar algo que vence dentro de mucho suele ser un error (por ejemplo, el del mes que viene recién creado).
+    const dias = diasHasta(fecha, compromiso.vence);
+    if (dias > 20 && !window.confirm(`Este vencimiento es del ${diaMes(compromiso.vence)}, dentro de ${dias} días. ¿Lo estás pagando por adelantado?`)) return;
     setGuardando(true);
     try {
       await pedir('pagarCompromiso', { id: compromiso.id, fecha, cuentaId: cta, importe: centavos });

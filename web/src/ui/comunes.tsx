@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
 import type { Acciones } from '@/worker/base.worker';
 
@@ -37,8 +37,16 @@ export function Cargando({ texto = 'Cargando…' }: { texto?: string }) {
 
 /** Hoja que sube desde abajo, con fondo oscuro que la cierra. */
 export function Hoja({ titulo, alCerrar, alEnviar, children }: {
-  titulo: string; alCerrar: () => void; alEnviar?: (e: React.FormEvent) => void; children: React.ReactNode;
+  titulo: string; alCerrar: () => void; alEnviar?: (e: React.FormEvent) => void | Promise<void>; children: React.ReactNode;
 }) {
+  // Un toque doble (común en el celular) no debe grabar dos veces: mientras se guarda, se ignoran nuevos envíos.
+  const enviando = useRef(false);
+  const enviar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (enviando.current || !alEnviar) return;
+    enviando.current = true;
+    Promise.resolve(alEnviar(e)).finally(() => { enviando.current = false; });
+  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') alCerrar(); };
     window.addEventListener('keydown', k);
@@ -47,7 +55,7 @@ export function Hoja({ titulo, alCerrar, alEnviar, children }: {
   return (
     <>
       <div className="fixed inset-0 z-30 bg-black/45" onClick={alCerrar} />
-      <form role="dialog" aria-label={titulo} onSubmit={(e) => { e.preventDefault(); alEnviar?.(e); }}
+      <form role="dialog" aria-label={titulo} onSubmit={enviar}
         className="fixed inset-x-0 bottom-0 z-31 mx-auto max-h-[90vh] max-w-[420px] overflow-auto rounded-t-3xl bg-papel px-5 pb-[calc(24px+env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-linea" />
         <h2 className="mb-3 font-serif text-[22px] font-semibold text-tinta">{titulo}</h2>
