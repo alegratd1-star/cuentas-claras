@@ -20,7 +20,7 @@ import { CLAVE_INFLACION, guardarSupuesto, simularCuotas, supuestoVigente } from
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
-import { aportar, archivarMeta, crearMeta, editarMeta, estadoMetas } from '@/core/metas';
+import { aportar, archivarMeta, crearMeta, editarMeta, estadoMetas, gastosAnualesDetectados, renovarMetas, sugerenciaFondoEmergencia } from '@/core/metas';
 import { estadoPresupuesto, guardarPresupuesto, historialPresupuesto, mesDe, quitarPresupuesto } from '@/core/presupuesto';
 import { confirmarRecurrente, descartarRecurrente, detectarRecurrentes } from '@/core/recurrentes';
 import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, mesesDePresupuestoAfectados, proponerRegla } from '@/core/reglas';
@@ -138,6 +138,11 @@ async function borrarRespaldo() {
   for (const n of [RESPALDO, RESPALDO_META]) await raiz.removeEntry(n).catch(() => {});
 }
 
+/** A6: los gastos anuales cuya fecha pasó se renuevan al abrir Inicio o Metas; si cambió algo, se guarda la copia. */
+function renovarAnuales(b: BaseDatos, hoy: FechaISO) {
+  if (renovarMetas(b, hoy) > 0) programarRespaldo();
+}
+
 function programarRespaldo() {
   clearTimeout(temporizador);
   temporizador = setTimeout(async () => {
@@ -179,6 +184,7 @@ const acciones = {
   panel(b: BaseDatos, p: { hoy: FechaISO; dias: number }) {
     const horizonte = sumarDias(p.hoy, p.dias);
     const mesDesde = p.hoy.slice(0, 8) + '01';
+    renovarAnuales(b, p.hoy);
     return {
       disponible: disponibleReal(b, p.hoy, horizonte),
       tarjetas: resumenTarjetas(b, p.hoy),
@@ -390,12 +396,19 @@ const acciones = {
     return true;
   },
   metas(b: BaseDatos, p: { hoy: FechaISO; archivadas?: boolean }) {
+    renovarAnuales(b, p.hoy);
     return estadoMetas(b, p.hoy, p.archivadas);
   },
   crearMeta(b: BaseDatos, p: Parameters<typeof crearMeta>[1]) {
     return crearMeta(b, p);
   },
-  editarMeta(b: BaseDatos, p: { id: string; nombre?: string; objetivo?: number; fechaObjetivo?: FechaISO | null }) {
+  sugerenciaFondoEmergencia(b: BaseDatos, p: { meses: number }) {
+    return sugerenciaFondoEmergencia(b, p.meses);
+  },
+  gastosAnualesDetectados(b: BaseDatos, p: { hoy: FechaISO }) {
+    return gastosAnualesDetectados(b, p.hoy);
+  },
+  editarMeta(b: BaseDatos, p: { id: string; nombre?: string; objetivo?: number; fechaObjetivo?: FechaISO | null; renovar?: boolean }) {
     editarMeta(b, p.id, p);
     return true;
   },
