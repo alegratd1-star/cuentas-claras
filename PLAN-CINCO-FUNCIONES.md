@@ -20,7 +20,17 @@ Fecha: 30/11/2026 · Estado: **aprobado; en implementación** · Rama base: `eta
   - Después ofrece corregir los anteriores que coinciden: elegidos uno por uno, auditado.
   - Pantalla de reglas para cambiar la categoría, pausar, borrar o agregar a mano.
   - 11 pruebas nuevas; 84 en total.
-- Pasos 3 a 5: pendientes.
+- **Paso 3 · Pagos recurrentes — hecho (30/11/2026).**
+  - Detección local sobre los gastos de los últimos dos años, agrupados por la clave de comercio de las reglas y por cuenta.
+  - Frecuencia semanal, mensual o anual; mínimo 3 veces (2 en las anuales); importe con variación de hasta 15 %; que siga vigente.
+  - Excluye lo que ya es un vencimiento, lo descartado y las compras en cuotas registradas.
+  - Sugerencias en Vencimientos:
+    - con cuenta o efectivo → "Agregar" (nombre, importe y fecha editables) o "No es recurrente";
+    - con tarjeta → suscripción informativa, sin vencimiento;
+    - "cuota 3/12" → sugiere cargar cuotas en curso.
+  - Nada se crea sin confirmar; lo confirmado no se vuelve a sugerir aunque se le cambie el nombre.
+  - 10 pruebas nuevas; 94 en total.
+- Pasos 4 y 5: pendientes.
 
 Las cinco funcionan en el teléfono, sin servidor, sin servicios pagos y sin IA externa: todo se resuelve con reglas y cálculos locales sobre la base SQLite del dispositivo.
 

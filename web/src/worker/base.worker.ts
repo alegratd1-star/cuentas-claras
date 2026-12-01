@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { confirmarRecurrente, descartarRecurrente, detectarRecurrentes } from '@/core/recurrentes';
 import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, proponerRegla } from '@/core/reglas';
 import { aPesos, borrarCotizacion, cotizacionVigente, guardarCotizacion, guardarTipoPreferido, listarCotizaciones, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido, type TipoDolar } from '@/core/cotizaciones';
 import type { TipoCotizacion } from '@/core/libro';
@@ -149,7 +150,7 @@ const MUTANTES = new Set([
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
-  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores',
+  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -311,6 +312,16 @@ const acciones = {
   },
   aplicarReglaAAnteriores(b: BaseDatos, p: { reglaId: string; operacionIds: string[] }) {
     return aplicarReglaAAnteriores(b, p.reglaId, p.operacionIds);
+  },
+  recurrentes(b: BaseDatos, p: { hoy: FechaISO }) {
+    return detectarRecurrentes(b, p.hoy);
+  },
+  confirmarRecurrente(b: BaseDatos, p: { hoy: FechaISO; clave: string; cuentaId: string; nombre?: string; importe?: number; vence?: FechaISO }) {
+    return confirmarRecurrente(b, p.hoy, p.clave, p.cuentaId, { nombre: p.nombre, importe: p.importe, vence: p.vence });
+  },
+  descartarRecurrente(b: BaseDatos, p: { clave: string; cuentaId: string }) {
+    descartarRecurrente(b, p.clave, p.cuentaId);
+    return true;
   },
   paraRevisar(b: BaseDatos) {
     return paraRevisar(b);

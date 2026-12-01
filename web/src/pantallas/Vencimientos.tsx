@@ -4,6 +4,7 @@ import { pedir } from '@/lib/base';
 import { aCentavos, diaMes, dinero, diasHasta } from '@/lib/formato';
 import type { CompromisoPendiente } from '@/worker/base.worker';
 import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
+import { SugerenciasRecurrentes } from './Recurrentes';
 import { BOTON, BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta, textoVence, tonoVence, useCatalogo } from '@/ui/comunes';
 
 /** Vencimientos a pagar (alquiler, servicios, monotributo…): cargar, pagar y quitar. */
@@ -61,6 +62,7 @@ export function Vencimientos({ hoy, version, alCambiar }: { hoy: string; version
           </>
         )}
       </Tarjeta>
+      <SugerenciasRecurrentes hoy={hoy} version={version} alCambiar={alCambiar} />
       <p className="px-2 text-xs text-tenue">Los resúmenes de tarjeta se calculan solos a partir de tus compras: no hace falta cargarlos acá.</p>
 
       {nuevo && <HojaCompromiso hoy={hoy} alCerrar={() => setNuevo(false)} alGuardar={(t) => { setNuevo(false); alCambiar(t); }} />}
