@@ -12,9 +12,10 @@ import { HojaCuenta } from '@/pantallas/HojaCuenta';
 import { Monotributo } from '@/pantallas/Monotributo';
 import { Asistente } from '@/pantallas/Asistente';
 import { Resumen } from '@/pantallas/Resumen';
+import { Importar } from '@/pantallas/Importar';
 
-type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen';
-const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes' };
+type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen' | 'importar';
+const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes', importar: 'Importar movimientos' };
 const NAV: { p: Pantalla; icono: string; texto: string }[] = [
   { p: 'inicio', icono: '🏠', texto: 'Inicio' },
   { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
@@ -133,6 +134,7 @@ export default function App() {
             {pantalla === 'monotributo' && <Monotributo hoy={hoy} version={version} alCambiar={cambio} />}
             {pantalla === 'asistente' && <Asistente hoy={hoy} version={version} />}
             {pantalla === 'resumen' && <Resumen hoy={hoy} />}
+            {pantalla === 'importar' && <Importar alCambiar={cambio} />}
           </>
         )}
         <p className="mt-6 px-2 text-center text-[11px] text-tenue print:hidden">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>

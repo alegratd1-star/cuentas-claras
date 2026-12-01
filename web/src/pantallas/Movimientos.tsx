@@ -17,7 +17,7 @@ function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (
 
   return (
     <Tarjeta titulo={`Para revisar · ${items.length}`}>
-      <p className="-mt-1 mb-2 text-xs text-tenue">Movimientos dictados, escritos o cargados en “Otros”. Confirmá la categoría o cambiala.</p>
+      <p className="-mt-1 mb-2 text-xs text-tenue">Movimientos dictados, escritos, importados o cargados en “Otros”. Confirmá la categoría o cambiala.</p>
       {items.map((m) => {
         const opciones = m.tipoCategoria === 'ingreso' ? catalogo.categoriasIngreso : catalogo.categoriasGasto;
         return (
@@ -26,7 +26,7 @@ function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (
               <p className="min-w-0 truncate font-semibold">{m.descripcion || m.categoria}</p>
               <p className={`num font-semibold ${m.tipoCategoria === 'ingreso' ? 'text-positivo' : ''}`}>{dinero(m.tipoCategoria === 'ingreso' ? m.importe : -m.importe, true)}</p>
             </div>
-            <p className="text-[12px] text-tenue">{diaMes(m.fecha)} · {m.cuenta} · {m.origen === 'voz' ? '🎤 dictado' : m.origen === 'texto' ? '✍️ escrito' : 'cargado a mano'}</p>
+            <p className="text-[12px] text-tenue">{diaMes(m.fecha)} · {m.cuenta} · {m.origen === 'voz' ? '🎤 dictado' : m.origen === 'texto' ? '✍️ escrito' : m.origen === 'importacion' ? '📥 importado' : 'cargado a mano'}</p>
             <div className="mt-1.5 flex gap-2">
               <select aria-label={`Categoría de ${m.descripcion || m.categoria}`} className={`${CAMPO} flex-1 py-2 text-sm`} defaultValue={m.categoriaId}
                 onChange={async (e) => { await pedir('cambiarCategoria', { id: m.id, categoriaId: e.target.value }); alCambiar('Categoría cambiada'); }}>

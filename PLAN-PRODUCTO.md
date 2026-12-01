@@ -487,6 +487,10 @@ Mensual y anual (anual con descuento). **Recomendación:** validar disposición 
 - **Funciones:** foto de ticket, factura con QR de ARCA, resumen de tarjeta PDF, comprobante de transferencia; motor de conciliación con bandeja de sugerencias; importadores CSV (Mis Comprobantes, Mercado Pago, 2–3 bancos).
 - **Complejidad:** alta. **Costo:** IA ≈ medido. **Riesgos:** variedad de formatos de resumen; calidad de fotos.
 - **Terminada cuando:** sobre un set de 100 documentos de prueba, ≥ 90 % de campos clave correctos y **0 gastos duplicados** tras conciliar.
+- **Avance al 30/11/2026:**
+  - Hecho (sin servicios pagos): importar movimientos desde CSV de cualquier banco o billetera (detecta separador, encabezado y columnas, incluido débito/crédito separados, y deja corregirlas; lee fechas e importes en formatos comunes y archivos en Windows-1252); conciliación antes de grabar (mismo importe y ±3 días contra lo ya cargado en esa cuenta, repetidos dentro del archivo, pagos de tarjeta apartados para no contarlos dos veces); todo lo importado pasa por la bandeja de revisión. Lectura del QR de facturas electrónicas de ARCA desde una foto (lector del navegador o jsQR, Apache-2.0), con aviso si ya hay un gasto igual en fechas cercanas y notas de crédito como devolución. 58 pruebas automáticas.
+  - Sin verificar todavía: lectura de un QR real impreso (la interpretación del contenido está probada con datos armados según el formato publicado; falta una factura real); formatos reales de bancos y de Mercado Pago (no se asumió ninguno: falta probar con archivos reales).
+  - Pendiente y con costo (requiere aprobación): lectura de fotos de tickets y de resúmenes de tarjeta en PDF con IA. Importador específico de "Mis Comprobantes" de ARCA cuando haya un archivo de ejemplo.
 
 ### Etapa 3 — Integraciones (según disponibilidad real)
 - **Funciones:** ARCA en homologación (constatación WSCDCV1, padrón/constancia si el alcance lo permite); Mercado Pago por OAuth si la documentación lo habilita para cuentas personales; seguimiento del SFA del BCRA.

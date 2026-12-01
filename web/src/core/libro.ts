@@ -136,8 +136,8 @@ export function registrarOperacion(db: BaseDatos, op: NuevaOperacion, extra?: (o
 
   const operacionId = nuevoId();
   db.transaccion(() => {
-    // Queda para revisar lo que la app interpretó (texto/voz) o lo que cayó en "Otros".
-    const revisar = op.origen === 'texto' || op.origen === 'voz' || op.asientos.some((a) => CATEGORIAS_OTROS.includes(a.cuentaId));
+    // Queda para revisar lo que la app interpretó (texto, voz, importación) o lo que cayó en "Otros".
+    const revisar = op.origen === 'texto' || op.origen === 'voz' || op.origen === 'importacion' || op.asientos.some((a) => CATEGORIAS_OTROS.includes(a.cuentaId));
     db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en,revisada) VALUES (?,?,?,?,?,?,?)',
       [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora(), revisar ? 0 : 1]);
     for (const a of op.asientos) {

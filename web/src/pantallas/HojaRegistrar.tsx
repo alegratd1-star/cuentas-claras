@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
 import { aCentavos, dinero } from '@/lib/formato';
 import { interpretar } from '@/core/texto';
+import { describirComprobante, esNotaDeCredito, leerQRArca } from '@/core/qr-arca';
+import { leerQRDeImagen } from '@/lib/qr';
 import { BOTON_2, Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
 
 /* Dictado: usa el reconocimiento de voz que trae el navegador (Web Speech API). */
@@ -85,7 +87,9 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [descripcion, setDescripcion] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz'>('manual');
+  const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'importacion'>('manual');
+  const [avisoQR, setAvisoQR] = useState('');
+  const fotoQR = useRef<HTMLInputElement>(null);
   const [frase, setFrase] = useState('');
   const [faltan, setFaltan] = useState<string[] | null>(null);
 
@@ -104,6 +108,31 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setOrigen(via);
     setFaltan(r.faltan);
     setError('');
+  }
+
+  /** Completa el formulario con el QR de una factura de ARCA y avisa si parece ya cargada. */
+  async function aplicarQR(archivo: File) {
+    setError(''); setAvisoQR('');
+    const contenido = await leerQRDeImagen(archivo).catch(() => null);
+    if (!contenido) { setError('No encontré un código QR en la foto. Probá acercarte más y con buena luz.'); return; }
+    const c = leerQRArca(contenido);
+    if (!c) { setError('El QR no es de una factura electrónica de ARCA.'); return; }
+    const pesos = c.moneda === 'PES' ? c.importe : Math.round(c.importe * c.cotizacion);
+    const nc = esNotaDeCredito(c.tipo);
+    setTipo(nc ? 'ingreso' : 'gasto');
+    setImporte(new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(pesos / 100));
+    setFecha(c.fecha <= hoy ? c.fecha : hoy);
+    setDescripcion(describirComprobante(c));
+    setOrigen('importacion');
+    setFaltan(null);
+    const avisos: string[] = [];
+    if (nc) avisos.push('Es una nota de crédito: se carga como ingreso (devolución).');
+    if (c.moneda !== 'PES') avisos.push(`El comprobante está en ${c.moneda}; lo pasé a pesos con la cotización del QR (${c.cotizacion}).`);
+    if (!nc) {
+      const dup = await pedir('posiblesDuplicados', { importe: pesos, fecha: c.fecha });
+      if (dup.length) avisos.push(`Ojo: ya cargaste un gasto igual el ${dup[0].fecha.slice(8)}/${dup[0].fecha.slice(5, 7)} (“${dup[0].descripcion || 'sin detalle'}”, ${dup[0].cuenta}). Si es el mismo, no lo guardes.`);
+    }
+    setAvisoQR(avisos.join(' ') || 'Leí la factura. Elegí la categoría y con qué pagaste, y guardá.');
   }
 
   if (!catalogo) return <Hoja titulo="Registrar" alCerrar={alCerrar}><p className="animate-pulse text-tenue">Cargando…</p></Hoja>;
@@ -153,6 +182,10 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   return (
     <Hoja titulo="Registrar" alCerrar={alCerrar} alEnviar={guardar}>
       <EntradaFrase frase={frase} setFrase={setFrase} alInterpretar={aplicarFrase} />
+      <button type="button" onClick={() => fotoQR.current?.click()} className={`${BOTON_2} -mt-2 mb-3 w-full text-sm`}>🧾 Escanear el QR de una factura</button>
+      <input ref={fotoQR} type="file" accept="image/*" capture="environment" className="hidden"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) aplicarQR(f); }} />
+      {avisoQR && <p className="-mt-1 mb-3 rounded-xl bg-suave px-3 py-2 text-xs text-tinta">{avisoQR}</p>}
       {faltan && (
         <p className={`-mt-1 mb-3 rounded-xl px-3 py-2 text-xs ${faltan.length ? 'bg-atencion-suave text-atencion' : 'bg-suave text-tinta'}`}>
           {faltan.length ? `Completé lo que entendí. Revisá: ${faltan.join(', ')}.` : 'Completé el formulario. Revisalo y tocá Guardar.'}

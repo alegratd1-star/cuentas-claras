@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { detectarColumnas, importarFilas, leerCSV, posiblesDuplicados, proponerImportacion, type Columnas, type FilaAImportar } from '@/core/importar';
 import { sumarDias, type FechaISO } from '@/core/fechas';
 
 const ARCHIVO = '/cuentas-claras.sqlite3';
@@ -143,7 +144,7 @@ function programarRespaldo() {
 const MUTANTES = new Set([
   'cargarEjemplo', 'altaCuenta', 'editarCuenta', 'archivarCuenta', 'cargarCuotasEnCurso', 'registrarGasto', 'registrarIngreso',
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
-  'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo',
+  'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
 ]);
 
 const acciones = {
@@ -228,6 +229,27 @@ const acciones = {
   borrarCompromiso(b: BaseDatos, p: { id: string }) {
     borrarCompromiso(b, p.id);
     return true;
+  },
+  /** Lee un CSV, detecta columnas (o usa las elegidas) y concilia cada fila con lo ya cargado. */
+  proponerImportacion(b: BaseDatos, p: { texto: string; cuentaId: string; columnas?: Columnas; encabezado?: number }) {
+    const filas = leerCSV(p.texto);
+    const detectado = detectarColumnas(filas);
+    const encabezado = p.encabezado ?? detectado.encabezado;
+    const columnas = p.columnas ?? detectado.columnas;
+    const categorias = b.todas<{ id: string; nombre: string }>("SELECT id, nombre FROM cuentas WHERE tipo = 'gasto'");
+    return {
+      encabezados: filas[encabezado] ?? [],
+      encabezado,
+      columnas,
+      totalFilas: Math.max(0, filas.length - encabezado - 1),
+      propuesta: columnas ? proponerImportacion(b, filas, encabezado, columnas, p.cuentaId, categorias) : [],
+    };
+  },
+  importarFilas(b: BaseDatos, p: { cuentaId: string; filas: FilaAImportar[] }) {
+    return importarFilas(b, p.cuentaId, p.filas);
+  },
+  posiblesDuplicados(b: BaseDatos, p: { importe: number; fecha: FechaISO }) {
+    return posiblesDuplicados(b, p.importe, p.fecha);
   },
   paraRevisar(b: BaseDatos) {
     return paraRevisar(b);

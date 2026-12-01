@@ -225,6 +225,7 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
         <button type="button" onClick={exportar} className={`${BOTON_2} text-sm`}>📊 Exportar a Excel</button>
       </div>
 
+      <button type="button" onClick={() => { location.hash = 'importar'; }} className={BOTON_2 + ' mt-2 w-full text-sm'}>📥 Importar movimientos del banco (CSV)</button>
       <button type="button" onClick={() => { location.hash = 'resumen'; }} className={`${BOTON_2} mt-2 w-full text-sm`}>📄 Resumen del mes en PDF</button>
 
       <div className="mt-2 grid grid-cols-2 gap-2">
