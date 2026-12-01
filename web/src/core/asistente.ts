@@ -2,6 +2,7 @@ import type { BaseDatos } from './db';
 import { armar, partes, sumarDias, type FechaISO } from './fechas';
 import { compromisosPendientes, disponibleReal, EN_PESOS, gastosPorCategoria, resumenTarjetas } from './panel';
 import { semaforo } from './monotributo';
+import { estadoPresupuesto } from './presupuesto';
 import { aPagarHasta } from './tarjetas';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
 
@@ -18,6 +19,7 @@ export const PREGUNTAS_SUGERIDAS = [
   '¿Cuánto puedo gastar?',
   '¿Cuánto gasté este mes?',
   '¿En qué gasto más?',
+  '¿Cómo voy con el presupuesto?',
   '¿Qué vence esta semana?',
   '¿Cuánto debo de tarjeta?',
   '¿Cómo voy con el monotributo?',
@@ -121,6 +123,20 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
     if (r.cuotasFuturas.length > 8) citas.push({ texto: `y ${r.cuotasFuturas.length - 8} cuotas más` });
     const futuras = r.cuotasFuturas.reduce((s, c) => s + c.importe, 0);
     return { entendida: true, citas, respuesta: `Debés ${$(r.deuda)} en tarjetas. De eso, ${$(futuras)} son ${r.cuotasFuturas.length} cuotas que todavía no entraron en ningún resumen.` };
+  }
+
+  // Presupuesto
+  if (/presupuest/.test(t)) {
+    const mes = hoy.slice(0, 7);
+    const e = estadoPresupuesto(db, mes);
+    if (!e.lineas.length) return { entendida: true, citas: [], respuesta: 'Todavía no armaste un presupuesto. Lo podés crear desde Inicio → Presupuesto del mes.' };
+    const pasadas = e.lineas.filter((l) => l.disponible < 0);
+    const citas: Cita[] = e.lineas.map((l) => ({ texto: `${l.icono ?? ''} ${l.nombre}: gastado ${$(l.gastado)} de ${$(l.asignado + Math.max(0, l.arrastre))}`.trim(), importe: l.disponible }));
+    return {
+      entendida: true, citas,
+      respuesta: `Este mes presupuestaste ${$(e.totales.asignado + e.totales.arrastre)} y gastaste ${$(e.totales.gastado)}: te quedan ${$(e.totales.disponible)}.` +
+        (pasadas.length ? ` Te pasaste en ${pasadas.map((l) => l.nombre).join(', ')}.` : ' No te pasaste en ninguna categoría.'),
+    };
   }
 
   // En qué gasto más

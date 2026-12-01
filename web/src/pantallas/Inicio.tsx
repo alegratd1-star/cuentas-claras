@@ -5,11 +5,12 @@ import { diaMes, dinero, diasHasta } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { Cargando, Fila, Icono, Tarjeta, textoVence, tonoVence } from '@/ui/comunes';
 import { COLOR_SEMAFORO } from './Monotributo';
+import { colorUso } from './Presupuesto';
 
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
-export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos') => void }) {
+export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -98,6 +99,26 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
           </div>
         </Tarjeta>
       )}
+
+      <Tarjeta titulo="Presupuesto del mes" accion={<button type="button" onClick={() => irA('presupuesto')} className="text-sm font-semibold text-positivo">{panel.presupuesto.lineas.length ? 'Ver detalle' : 'Crear'}</button>}>
+        {panel.presupuesto.lineas.length === 0 ? (
+          <p className="text-sm text-tenue">Poné un tope a las categorías que querés cuidar y mirá cuánto te queda en cada una.</p>
+        ) : (
+          <>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className={`font-semibold ${panel.presupuesto.totales.disponible < 0 ? 'text-alerta' : 'text-tinta'}`}>{panel.presupuesto.totales.disponible < 0 ? `Te pasaste ${dinero(-panel.presupuesto.totales.disponible)}` : `Te quedan ${dinero(panel.presupuesto.totales.disponible)}`}</span>
+              <span className="num text-tenue">de {dinero(panel.presupuesto.totales.asignado + Math.max(0, panel.presupuesto.totales.arrastre))}</span>
+            </div>
+            {panel.presupuesto.lineas.slice(0, 3).map((l) => (
+              <div key={l.categoriaId} className="mt-2 grid grid-cols-[110px_1fr_auto] items-center gap-2 text-[13px]">
+                <span className="truncate">{l.icono} {l.nombre}</span>
+                <div className="h-2 overflow-hidden rounded-full bg-linea"><i className={`block h-full rounded-full ${colorUso(l.porcentaje, l.disponible).barra}`} style={{ width: `${Math.min(100, l.porcentaje)}%` }} /></div>
+                <span className={`num ${l.disponible < 0 ? 'text-alerta' : 'text-tenue'}`}>{l.porcentaje} %</span>
+              </div>
+            ))}
+          </>
+        )}
+      </Tarjeta>
 
       <Tarjeta titulo="Monotributo" accion={<button type="button" onClick={() => irA('monotributo')} className="text-sm font-semibold text-positivo">Ver detalle</button>}>
         {panel.monotributo.porcentaje !== null && panel.monotributo.color ? (

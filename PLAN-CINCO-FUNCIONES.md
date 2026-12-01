@@ -30,7 +30,14 @@ Fecha: 30/11/2026 · Estado: **aprobado; en implementación** · Rama base: `eta
     - "cuota 3/12" → sugiere cargar cuotas en curso.
   - Nada se crea sin confirmar; lo confirmado no se vuelve a sugerir aunque se le cambie el nombre.
   - 10 pruebas nuevas; 94 en total.
-- Pasos 4 y 5: pendientes.
+- **Paso 4 · Presupuesto flexible — hecho (30/11/2026).**
+  - Presupuesto mensual por categoría que vale desde su mes hasta que se cambie; editar un mes no toca los anteriores.
+  - Saldo acumulable opcional: lo que sobra y, si se elige, también lo que falta.
+  - Gastado con los dólares a su cotización guardada y las cuotas por el total.
+  - Pantalla con navegación por meses, barras por categoría (verde, amarillo o rojo), gastos sin presupuesto e historial de 6 meses.
+  - Tarjeta en Inicio; el asistente responde "¿Cómo voy con el presupuesto?" con citas.
+  - 8 pruebas nuevas; 102 en total.
+- Paso 5: pendiente.
 
 Las cinco funcionan en el teléfono, sin servidor, sin servicios pagos y sin IA externa: todo se resuelve con reglas y cálculos locales sobre la base SQLite del dispositivo.
 

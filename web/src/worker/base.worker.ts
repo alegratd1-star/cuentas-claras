@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { estadoPresupuesto, guardarPresupuesto, historialPresupuesto, mesDe, quitarPresupuesto } from '@/core/presupuesto';
 import { confirmarRecurrente, descartarRecurrente, detectarRecurrentes } from '@/core/recurrentes';
 import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, proponerRegla } from '@/core/reglas';
 import { aPesos, borrarCotizacion, cotizacionVigente, guardarCotizacion, guardarTipoPreferido, listarCotizaciones, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido, type TipoDolar } from '@/core/cotizaciones';
@@ -150,7 +151,7 @@ const MUTANTES = new Set([
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
-  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente',
+  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -179,6 +180,7 @@ const acciones = {
       proyeccion: proyeccionCierre(b, p.hoy),
       porRevisar: paraRevisar(b).length,
       dolar: dolarHoy(b, p.hoy),
+      presupuesto: estadoPresupuesto(b, mesDe(p.hoy)),
     };
   },
   catalogo(b: BaseDatos) {
@@ -321,6 +323,17 @@ const acciones = {
   },
   descartarRecurrente(b: BaseDatos, p: { clave: string; cuentaId: string }) {
     descartarRecurrente(b, p.clave, p.cuentaId);
+    return true;
+  },
+  presupuesto(b: BaseDatos, p: { mes: string }) {
+    return { ...estadoPresupuesto(b, p.mes), historial: historialPresupuesto(b, p.mes, 6) };
+  },
+  guardarPresupuesto(b: BaseDatos, p: Parameters<typeof guardarPresupuesto>[1]) {
+    guardarPresupuesto(b, p);
+    return true;
+  },
+  quitarPresupuesto(b: BaseDatos, p: { categoriaId: string; mes: string }) {
+    quitarPresupuesto(b, p.categoriaId, p.mes);
     return true;
   },
   paraRevisar(b: BaseDatos) {
