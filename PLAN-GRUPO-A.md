@@ -1,6 +1,6 @@
 # Plan de implementación · Grupo A + correcciones de la auditoría
 
-Fecha: 01/12/2026 · Estado: **aprobado; **grupo A completo** (Fase 0, A8, A3, A2, A1, A7, A6, A5 y A4)** · Base: `AUDITORIA.md` §5 y `evidencias/BENCHMARK-AMPLIADO.md` §2-A
+Fecha: 01/12/2026 · Estado: **aprobado; grupo A completo** (Fase 0, A8, A3, A2, A1, A7, A6, A5 y A4) · Base: `AUDITORIA.md` §5 y `evidencias/BENCHMARK-AMPLIADO.md` §2-A
 
 Todo funciona en el teléfono, sin servidor, sin servicios pagos y sin IA externa. La única excepción es la prueba real sin conexión en el celular (H-10), que necesita publicar en un hosting de prueba y queda **como decisión aparte**.
 
