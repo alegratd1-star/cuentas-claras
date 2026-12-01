@@ -100,6 +100,8 @@ export interface Movimiento {
   moneda: 'ARS' | 'USD';
   /** Cotización guardada en la operación (centavos de peso por USD), si tiene. */
   cotizacion: number | null;
+  /** Origen de lo importado o escaneado (archivo#fila o CUIT-tipo-pv-número). */
+  referencia: string | null;
 }
 
 /** Lista de movimientos para la pantalla, con el importe visto desde el bolsillo del usuario. */
@@ -119,6 +121,7 @@ export function movimientos(db: BaseDatos, limite = 50): Movimiento[] {
               ELSE (SELECT a.moneda FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo') LIMIT 1)
             END AS moneda,
             o.cotizacion AS cotizacion,
+            o.ref_valor AS referencia,
             (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoria,
             (SELECT c.icono FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoriaIcono,
             (SELECT group_concat(c.nombre, ' → ') FROM (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id

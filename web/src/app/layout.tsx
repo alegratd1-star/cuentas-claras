@@ -1,6 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
+import { Fraunces, Inter } from 'next/font/google';
 import './globals.css';
+
+// Se descargan al compilar y se sirven desde el propio sitio: la app no pide nada a terceros al usarse.
+const inter = Inter({ subsets: ['latin'], variable: '--fuente-inter', display: 'swap' });
+const fraunces = Fraunces({ subsets: ['latin'], variable: '--fuente-fraunces', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'Cuentas Claras',
@@ -18,7 +23,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es-AR">
+    <html lang="es-AR" className={`${inter.variable} ${fraunces.variable}`}>
       <body className="font-sans antialiased">
         {children}
         {/* Uso sin conexión: solo en la versión publicada (en desarrollo interferiría con la recarga en caliente). */}

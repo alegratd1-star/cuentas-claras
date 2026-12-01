@@ -115,13 +115,21 @@ export function cargarCuotasEnCurso(db: BaseDatos, datos: z.input<typeof esquema
   });
 }
 
-/** Borra todos los datos propios del dispositivo (cuentas, movimientos, vencimientos). Las categorías quedan. */
+/**
+ * Borra todos los datos propios del dispositivo: cuentas, movimientos, papelera, vencimientos, cotizaciones,
+ * presupuestos, reglas, metas, valuaciones y preferencias. Quedan las categorías y el registro de auditoría.
+ */
 export function reiniciar(db: BaseDatos): void {
   db.transaccion(() => {
-    db.ejecutar('DELETE FROM compromisos');
-    db.ejecutar('DELETE FROM planes_cuotas');
-    db.ejecutar('DELETE FROM asientos');
-    db.ejecutar('DELETE FROM operaciones');
+    // Primero lo que referencia a cuentas u operaciones, después las tablas referenciadas.
+    for (const tabla of [
+      'compromisos', 'planes_cuotas', 'asientos', 'operaciones',
+      'planes_cuotas_anulados', 'asientos_anulados', 'operaciones_anuladas',
+      'tarjeta_ciclos', 'conciliaciones', 'deuda_condiciones', 'avisos_descartados', 'recurrentes_descartados',
+      'presupuestos', 'reglas_categoria', 'meta_aportes', 'metas', 'cotizaciones',
+      'valuaciones', 'activos_valuados', 'supuestos',
+    ]) db.ejecutar(`DELETE FROM ${tabla}`);
+    db.ejecutar("DELETE FROM meta WHERE clave IN ('monotributo_categoria', 'dolar_preferido')");
     db.ejecutar("DELETE FROM cuentas WHERE tipo IN ('activo','pasivo')");
     db.ejecutar('INSERT INTO auditoria(cuando, accion, detalle) VALUES (?,?,?)', [new Date().toISOString(), 'reiniciar', '{}']);
   });

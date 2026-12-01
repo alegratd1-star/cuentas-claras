@@ -1,6 +1,6 @@
 import type { BaseDatos } from './db';
 import { armar, partes, sumarDias, type FechaISO } from './fechas';
-import { crearCompromiso, ErrorContable, type Moneda } from './libro';
+import { auditar, crearCompromiso, ErrorContable, type Moneda } from './libro';
 import { claveComercio } from './reglas';
 
 /*
@@ -162,4 +162,5 @@ export function confirmarRecurrente(db: BaseDatos, hoy: FechaISO, clave: string,
 /** "No es recurrente" (o "entendido" en suscripciones): no se vuelve a sugerir para ese comercio y cuenta. */
 export function descartarRecurrente(db: BaseDatos, clave: string, cuentaId: string): void {
   db.ejecutar('INSERT OR REPLACE INTO recurrentes_descartados(clave, cuenta_id, descartado_en) VALUES (?,?,?)', [clave, cuentaId, new Date().toISOString()]);
+  auditar(db, 'descartar_recurrente', { clave, cuentaId });
 }

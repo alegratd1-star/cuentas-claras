@@ -21,6 +21,12 @@ export function HojaAprender({ operacionId, alCerrar, alCambiar }: { operacionId
   const [anteriores, setAnteriores] = useState<Anterior[]>([]);
   const [elegidos, setElegidos] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
+  // Meses con presupuesto cuyo avance cambiaría si se aplican los elegidos.
+  const [meses, setMeses] = useState<string[]>([]);
+  useEffect(() => {
+    if (!reglaId || !elegidos.size) { setMeses([]); return; }
+    pedir('mesesDePresupuestoAfectados', { reglaId, operacionIds: [...elegidos] }).then(setMeses);
+  }, [reglaId, elegidos]);
 
   useEffect(() => {
     pedir('proponerRegla', { operacionId }).then((r) => {
@@ -64,6 +70,9 @@ export function HojaAprender({ operacionId, alCerrar, alCambiar }: { operacionId
             </li>
           ))}
         </ul>
+        {meses.length > 0 && (
+          <p className="mb-3 rounded-xl bg-suave px-3 py-2 text-xs">Ojo: esto cambia el avance del presupuesto de {meses.map(nombreMes).join(', ')}.</p>
+        )}
         <div className="flex gap-2">
           <button className={`${BOTON} flex-1`} disabled={!elegidos.size}>Cambiar {elegidos.size || ''}</button>
           <button type="button" className={BOTON_2} onClick={() => alCambiar(`Listo: la próxima vez “${clave}” va a ${p.categoria}`)}>Dejarlos así</button>
@@ -98,3 +107,5 @@ export function HojaAprender({ operacionId, alCerrar, alCambiar }: { operacionId
     </Hoja>
   );
 }
+
+const nombreMes = (m: string) => new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${m}-01T00:00:00Z`));

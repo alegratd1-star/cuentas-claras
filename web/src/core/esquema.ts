@@ -2,7 +2,7 @@ import type { BaseDatos } from './db';
 
 // Importes SIEMPRE en centavos enteros. Convención de signos de la partida doble:
 // débito = positivo, crédito = negativo. La suma de los asientos de cada operación es 0.
-export const VERSION_ESQUEMA = 3;
+export const VERSION_ESQUEMA = 4;
 
 const SQL_V1 = `
 CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
@@ -170,8 +170,116 @@ CREATE TABLE IF NOT EXISTS meta_aportes (
 CREATE INDEX IF NOT EXISTS aportes_meta ON meta_aportes(meta_id);
 `;
 
+/*
+ * v4: integridad de datos (auditoría) y tablas del grupo A.
+ * - tarjeta_ciclos: días de cierre/vencimiento con vigencia, para que un resumen cerrado no cambie (H-02).
+ * - Papelera: anular mueve la operación (y sus asientos y plan de cuotas) en vez de borrarla (H-01).
+ * - Referencia de origen de lo importado o escaneado (H-03).
+ * - Conciliaciones, avisos descartados, cobros esperados, tipos de meta, condiciones de deudas,
+ *   activos valuados y supuestos (inflación) para el grupo A.
+ * No reconstruye tablas: solo crea tablas y agrega columnas.
+ */
+const SQL_V4 = `
+CREATE TABLE IF NOT EXISTS tarjeta_ciclos (
+  tarjeta_id TEXT NOT NULL REFERENCES cuentas(id),
+  desde TEXT NOT NULL,
+  cierre_dia INTEGER NOT NULL CHECK (cierre_dia BETWEEN 1 AND 31),
+  vencimiento_dia INTEGER NOT NULL CHECK (vencimiento_dia BETWEEN 1 AND 31),
+  PRIMARY KEY (tarjeta_id, desde)
+);
+INSERT OR IGNORE INTO tarjeta_ciclos (tarjeta_id, desde, cierre_dia, vencimiento_dia)
+  SELECT id, '0000-01-01', cierre_dia, vencimiento_dia FROM cuentas
+   WHERE subtipo = 'tarjeta' AND cierre_dia IS NOT NULL AND vencimiento_dia IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS operaciones_anuladas (
+  id TEXT PRIMARY KEY,
+  fecha TEXT NOT NULL,
+  descripcion TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  origen TEXT NOT NULL,
+  creada_en TEXT NOT NULL,
+  revisada INTEGER NOT NULL,
+  cotizacion INTEGER,
+  tipo_cotizacion TEXT,
+  ref_tipo TEXT,
+  ref_valor TEXT,
+  anulada_en TEXT NOT NULL,
+  motivo TEXT NOT NULL DEFAULT '',
+  compromiso_id TEXT
+);
+CREATE TABLE IF NOT EXISTS asientos_anulados (
+  id INTEGER PRIMARY KEY,
+  operacion_id TEXT NOT NULL REFERENCES operaciones_anuladas(id) ON DELETE CASCADE,
+  cuenta_id TEXT NOT NULL,
+  importe INTEGER NOT NULL,
+  moneda TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS planes_cuotas_anulados (
+  operacion_id TEXT PRIMARY KEY REFERENCES operaciones_anuladas(id) ON DELETE CASCADE,
+  tarjeta_id TEXT NOT NULL,
+  cuotas INTEGER NOT NULL,
+  importe_cuota INTEGER NOT NULL,
+  primer_cierre TEXT NOT NULL
+);
+
+ALTER TABLE operaciones ADD COLUMN ref_tipo TEXT CHECK (ref_tipo IS NULL OR ref_tipo IN ('csv','qr'));
+ALTER TABLE operaciones ADD COLUMN ref_valor TEXT;
+CREATE INDEX IF NOT EXISTS op_ref ON operaciones(ref_tipo, ref_valor);
+
+CREATE TABLE IF NOT EXISTS conciliaciones (
+  id TEXT PRIMARY KEY,
+  cuenta_id TEXT NOT NULL REFERENCES cuentas(id),
+  fecha TEXT NOT NULL,
+  saldo_declarado INTEGER NOT NULL,
+  saldo_app INTEGER NOT NULL,
+  diferencia INTEGER NOT NULL,
+  operacion_ajuste_id TEXT,
+  creada_en TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS avisos_descartados (
+  clave TEXT PRIMARY KEY,
+  hasta TEXT,
+  descartado_en TEXT NOT NULL
+);
+
+ALTER TABLE compromisos ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pago' CHECK (tipo IN ('pago','cobro'));
+ALTER TABLE metas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'normal' CHECK (tipo IN ('normal','anual','emergencia'));
+ALTER TABLE metas ADD COLUMN renovar INTEGER NOT NULL DEFAULT 0 CHECK (renovar IN (0,1));
+
+CREATE TABLE IF NOT EXISTS deuda_condiciones (
+  cuenta_id TEXT NOT NULL REFERENCES cuentas(id),
+  desde TEXT NOT NULL,
+  tasa_nominal_anual INTEGER NOT NULL CHECK (tasa_nominal_anual >= 0),
+  pago_minimo_pct INTEGER CHECK (pago_minimo_pct IS NULL OR pago_minimo_pct BETWEEN 0 AND 10000),
+  PRIMARY KEY (cuenta_id, desde)
+);
+
+CREATE TABLE IF NOT EXISTS activos_valuados (
+  id TEXT PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('inmueble','vehiculo','inversion','otro')),
+  moneda TEXT NOT NULL DEFAULT 'ARS' CHECK (moneda IN ('ARS','USD')),
+  archivado INTEGER NOT NULL DEFAULT 0 CHECK (archivado IN (0,1)),
+  creado_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS valuaciones (
+  activo_id TEXT NOT NULL REFERENCES activos_valuados(id) ON DELETE CASCADE,
+  fecha TEXT NOT NULL,
+  valor INTEGER NOT NULL CHECK (valor >= 0),
+  PRIMARY KEY (activo_id, fecha)
+);
+
+CREATE TABLE IF NOT EXISTS supuestos (
+  clave TEXT NOT NULL,
+  desde TEXT NOT NULL,
+  valor INTEGER NOT NULL,
+  PRIMARY KEY (clave, desde)
+);
+`;
+
 /** Cada migración se aplica una sola vez y en orden; nunca se borran datos. */
-const MIGRACIONES: [number, string][] = [[1, SQL_V1], [2, SQL_V2], [3, SQL_V3]];
+const MIGRACIONES: [number, string][] = [[1, SQL_V1], [2, SQL_V2], [3, SQL_V3], [4, SQL_V4]];
 
 /** Solo para las pruebas: armar una base en una versión vieja y comprobar que migra bien. */
 export const __MIGRACIONES_PARA_PRUEBAS = MIGRACIONES;

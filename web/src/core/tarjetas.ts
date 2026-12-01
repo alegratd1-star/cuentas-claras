@@ -35,6 +35,66 @@ export function cierreN(primerCierre: FechaISO, cierreDia: number, k: number): F
 }
 
 interface TarjetaRow { id: string; nombre: string; cierre_dia: number; vencimiento_dia: number }
+
+/*
+ * Ciclos con vigencia: los días de cierre y vencimiento pueden cambiar con el tiempo (tarjeta_ciclos).
+ * Cada mes usa los días que regían ese mes, así un resumen ya cerrado nunca cambia al editar la tarjeta.
+ */
+export interface Ciclo { desde: FechaISO; cierre_dia: number; vencimiento_dia: number }
+
+export class CalendarioTarjeta {
+  constructor(private readonly ciclos: Ciclo[]) {}
+  /** Días vigentes en un mes (el último ciclo cuyo desde no es posterior al primer día del mes). */
+  dias(anio: number, mes: number): Ciclo {
+    const primero = armar(anio, mes, 1);
+    let vigente = this.ciclos[0];
+    for (const c of this.ciclos) if (c.desde <= primero) vigente = c;
+    return vigente;
+  }
+  cierreDelMes(anio: number, mes: number): FechaISO { return armar(anio, mes, this.dias(anio, mes).cierre_dia); }
+  cierreParaFecha(fecha: FechaISO): FechaISO {
+    const { anio, mes } = partes(fecha);
+    const esteMes = this.cierreDelMes(anio, mes);
+    if (fecha <= esteMes) return esteMes;
+    const s = sumarMeses(anio, mes, 1);
+    return this.cierreDelMes(s.anio, s.mes);
+  }
+  vencimiento(cierre: FechaISO): FechaISO {
+    const { anio, mes } = partes(cierre);
+    const d = this.dias(anio, mes);
+    return vencimientoDeCierre(cierre, d.cierre_dia, d.vencimiento_dia);
+  }
+  cierreN(primerCierre: FechaISO, k: number): FechaISO {
+    const { anio, mes } = partes(primerCierre);
+    const m = sumarMeses(anio, mes, k);
+    return this.cierreDelMes(m.anio, m.mes);
+  }
+  cuotasCerradasHasta(plan: { cuotas: number; primer_cierre: string }, x: FechaISO): number {
+    let k = 0;
+    while (k < plan.cuotas && this.cierreN(plan.primer_cierre, k) <= x) k++;
+    return k;
+  }
+}
+
+export function calendarioTarjeta(db: BaseDatos, tarjetaId: string): CalendarioTarjeta {
+  const ciclos = db.todas<Ciclo>('SELECT desde, cierre_dia, vencimiento_dia FROM tarjeta_ciclos WHERE tarjeta_id = ? ORDER BY desde', [tarjetaId]);
+  if (ciclos.length) return new CalendarioTarjeta(ciclos);
+  const t = db.una<TarjetaRow>('SELECT id, nombre, cierre_dia, vencimiento_dia FROM cuentas WHERE id = ?', [tarjetaId]);
+  if (!t?.cierre_dia || !t.vencimiento_dia) throw new Error(`La tarjeta "${tarjetaId}" no tiene días de cierre y vencimiento`);
+  return new CalendarioTarjeta([{ desde: '0000-01-01', cierre_dia: t.cierre_dia, vencimiento_dia: t.vencimiento_dia }]);
+}
+
+/**
+ * Desde qué mes rigen días nuevos: el primer cierre que todavía no ocurrió.
+ * Si hoy ya pasó el cierre de este mes, desde el mes siguiente.
+ */
+export function desdeParaCambio(db: BaseDatos, tarjetaId: string, hoy: FechaISO): FechaISO {
+  const cal = calendarioTarjeta(db, tarjetaId);
+  const { anio, mes } = partes(hoy);
+  if (hoy < cal.cierreDelMes(anio, mes)) return armar(anio, mes, 1);
+  const s = sumarMeses(anio, mes, 1);
+  return armar(s.anio, s.mes, 1);
+}
 interface PlanRow { operacion_id: string; cuotas: number; importe_cuota: number; primer_cierre: string; descripcion: string; fecha: string }
 
 function tarjeta(db: BaseDatos, tarjetaId: string): TarjetaRow {
@@ -62,12 +122,13 @@ export function cuotasCerradasHasta(plan: Pick<PlanRow, 'cuotas' | 'primer_cierr
  * movimientos comunes con fecha ≤ X más las cuotas ya cerradas de cada plan.
  */
 function exigibleHasta(db: BaseDatos, t: TarjetaRow, x: FechaISO): number {
+  const cal = calendarioTarjeta(db, t.id);
   const comunes = db.una<{ s: number | null }>(
     `SELECT SUM(a.importe) AS s FROM asientos a JOIN operaciones o ON o.id = a.operacion_id
       WHERE a.cuenta_id = ? AND o.fecha <= ?
         AND a.operacion_id NOT IN (SELECT operacion_id FROM planes_cuotas)`, [t.id, x])?.s ?? 0;
   let cuotas = 0;
-  for (const p of planes(db, t.id)) cuotas += cuotasCerradasHasta(p, t.cierre_dia, x) * p.importe_cuota;
+  for (const p of planes(db, t.id)) cuotas += cal.cuotasCerradasHasta(p, x) * p.importe_cuota;
   return comunes - cuotas;
 }
 
@@ -93,7 +154,7 @@ export function resumen(db: BaseDatos, tarjetaId: string, cierre: FechaISO, hoy:
   const pendiente = -exigibleHasta(db, t, cierre) - pagosEntre(db, t.id, cierre, hoy);
   return {
     tarjetaId: t.id, nombre: t.nombre, cierre,
-    vence: vencimientoDeCierre(cierre, t.cierre_dia, t.vencimiento_dia),
+    vence: calendarioTarjeta(db, t.id).vencimiento(cierre),
     importe: Math.max(0, pendiente), cerrado: cierre <= hoy,
   };
 }
@@ -103,13 +164,14 @@ export function resumen(db: BaseDatos, tarjetaId: string, cierre: FechaISO, hoy:
  * Como el cálculo es acumulado, incluye cualquier saldo anterior impago.
  */
 export function aPagarHasta(db: BaseDatos, tarjetaId: string, hoy: FechaISO, horizonte: FechaISO): ResumenAPagar | null {
-  const t = tarjeta(db, tarjetaId);
+  tarjeta(db, tarjetaId);
+  const cal = calendarioTarjeta(db, tarjetaId);
   const { anio, mes } = partes(hoy);
   let elegido: FechaISO | null = null;
   for (let k = -2; k <= 3; k++) {
     const m = sumarMeses(anio, mes, k);
-    const c = cierreDelMes(m.anio, m.mes, t.cierre_dia);
-    if (vencimientoDeCierre(c, t.cierre_dia, t.vencimiento_dia) <= horizonte && (!elegido || c > elegido)) elegido = c;
+    const c = cal.cierreDelMes(m.anio, m.mes);
+    if (cal.vencimiento(c) <= horizonte && (!elegido || c > elegido)) elegido = c;
   }
   if (!elegido) return null;
   const r = resumen(db, tarjetaId, elegido, hoy);
@@ -118,7 +180,7 @@ export function aPagarHasta(db: BaseDatos, tarjetaId: string, hoy: FechaISO, hor
 
 /** Deuda total de la tarjeta, incluidas las cuotas que todavía no entraron en ningún resumen. */
 export function deudaTotal(db: BaseDatos, tarjetaId: string): number {
-  return -(db.una<{ s: number | null }>('SELECT SUM(importe) AS s FROM asientos WHERE cuenta_id = ?', [tarjetaId])?.s ?? 0);
+  return 0 - (db.una<{ s: number | null }>('SELECT SUM(importe) AS s FROM asientos WHERE cuenta_id = ?', [tarjetaId])?.s ?? 0);
 }
 
 export interface CuotaFutura { tarjetaId: string; operacionId: string; descripcion: string; numero: number; de: number; cierre: FechaISO; vence: FechaISO; importe: number }
@@ -127,12 +189,13 @@ export interface CuotaFutura { tarjetaId: string; operacionId: string; descripci
 export function cuotasFuturas(db: BaseDatos, hoy: FechaISO): CuotaFutura[] {
   const out: CuotaFutura[] = [];
   for (const t of db.todas<TarjetaRow>("SELECT id, nombre, cierre_dia, vencimiento_dia FROM cuentas WHERE subtipo = 'tarjeta' AND archivada = 0")) {
+    const cal = calendarioTarjeta(db, t.id);
     for (const p of planes(db, t.id)) {
       for (let k = 0; k < p.cuotas; k++) {
-        const cierre = cierreN(p.primer_cierre, t.cierre_dia, k);
+        const cierre = cal.cierreN(p.primer_cierre, k);
         if (cierre <= hoy) continue;
         out.push({ tarjetaId: t.id, operacionId: p.operacion_id, descripcion: p.descripcion, numero: k + 1, de: p.cuotas, cierre,
-          vence: vencimientoDeCierre(cierre, t.cierre_dia, t.vencimiento_dia), importe: p.importe_cuota });
+          vence: cal.vencimiento(cierre), importe: p.importe_cuota });
       }
     }
   }

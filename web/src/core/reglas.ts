@@ -189,6 +189,22 @@ export function anterioresQueCoinciden(db: BaseDatos, reglaId: string): { id: st
     .map(({ id, fecha, descripcion, categoria }) => ({ id, fecha, descripcion, categoria }));
 }
 
+/**
+ * Meses con presupuesto que cambiarían si se aplica la regla a esos movimientos (porque el gasto pasa
+ * de una categoría presupuestada a otra, o hacia una). Se muestra antes de confirmar.
+ */
+export function mesesDePresupuestoAfectados(db: BaseDatos, reglaId: string, operacionIds: string[]): string[] {
+  const r = db.una<Regla>('SELECT * FROM reglas_categoria WHERE id = ?', [reglaId]);
+  if (!r || !operacionIds.length) return [];
+  const marcas = operacionIds.map(() => '?').join(',');
+  const ops = db.todas<{ mes: string; categoria: string }>(
+    `SELECT substr(o.fecha, 1, 7) AS mes, a.cuenta_id AS categoria FROM operaciones o JOIN asientos a ON a.operacion_id = o.id
+       JOIN cuentas c ON c.id = a.cuenta_id WHERE o.id IN (${marcas}) AND c.tipo IN ('gasto','ingreso')`, operacionIds);
+  const conPresupuesto = (cat: string, mes: string) =>
+    !!db.una('SELECT 1 FROM presupuestos WHERE categoria_id = ? AND mes <= ? AND monto > 0 ORDER BY mes DESC LIMIT 1', [cat, mes]);
+  return [...new Set(ops.filter((o) => conPresupuesto(o.categoria, o.mes) || conPresupuesto(r.categoria_id, o.mes)).map((o) => o.mes))].sort();
+}
+
 /** Aplica la regla SOLO a los movimientos que la persona eligió. Cada cambio queda auditado. */
 export function aplicarReglaAAnteriores(db: BaseDatos, reglaId: string, operacionIds: string[]): number {
   const r = db.una<Regla>('SELECT * FROM reglas_categoria WHERE id = ?', [reglaId]);

@@ -67,9 +67,10 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   for (const m of filtrada) porDia.set(m.fecha, [...(porDia.get(m.fecha) ?? []), m]);
 
   async function anular(m: Movimiento) {
-    const texto = `¿Anular "${m.descripcion || m.categoria}" por ${dinero(Math.abs(m.importe), false, m.moneda)}? Se borra el movimiento y se recalculan los saldos.`;
-    if (!window.confirm(texto)) return;
-    await pedir('anularOperacion', { id: m.id });
+    const texto = `¿Anular "${m.descripcion || m.categoria}" por ${dinero(Math.abs(m.importe), false, m.moneda)}? Sale de saldos y reportes y va a la papelera, desde donde lo podés restaurar.\n\nSi querés, escribí el motivo (opcional):`;
+    const motivo = window.prompt(texto, '');
+    if (motivo === null) return;
+    await pedir('anularOperacion', { id: m.id, motivo: motivo.trim() });
     setAbierto(undefined);
     alCambiar('Movimiento anulado');
   }
@@ -134,7 +135,43 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
         </Tarjeta>
       ))}
       {lista.length >= 300 && <p className="text-center text-xs text-tenue">Se muestran los últimos 300 movimientos.</p>}
+      <Papelera version={version} alCambiar={alCambiar} />
     </>
+  );
+}
+
+type Anulada = ReturnType<Acciones['papelera']>[number];
+
+/** Lo anulado no se borra: queda acá y se puede restaurar tal cual estaba. */
+function Papelera({ version, alCambiar }: { version: number; alCambiar: (t: string) => void }) {
+  const [items, setItems] = useState<Anulada[]>();
+  const [ver, setVer] = useState(false);
+  useEffect(() => { pedir('papelera').then(setItems); }, [version]);
+  if (!items?.length) return null;
+
+  async function restaurar(a: Anulada) {
+    try {
+      await pedir('restaurarOperacion', { id: a.id });
+      alCambiar('Movimiento restaurado');
+    } catch (e) { window.alert((e as Error).message); }
+  }
+
+  return (
+    <Tarjeta>
+      <button type="button" onClick={() => setVer(!ver)} aria-expanded={ver} className="flex w-full items-center justify-between text-left text-sm font-semibold">
+        <span>🗑️ Papelera · {items.length} anulado{items.length === 1 ? '' : 's'}</span>
+        <span className="text-tenue">{ver ? 'Ocultar' : 'Ver'}</span>
+      </button>
+      {ver && items.map((a) => (
+        <div key={a.id} className="flex items-center gap-3 border-b border-linea py-2.5 last:border-0">
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{a.descripcion || ETIQUETA_TIPO[a.tipo] || 'Movimiento'}</p>
+            <p className="truncate text-[12px] text-tenue">{diaMes(a.fecha)} · {dinero(a.importe, false, a.moneda)}{a.motivo ? ` · ${a.motivo}` : ''}</p>
+          </div>
+          <button type="button" onClick={() => restaurar(a)} className={`${BOTON_2} text-sm`}>Restaurar</button>
+        </div>
+      ))}
+    </Tarjeta>
   );
 }
 

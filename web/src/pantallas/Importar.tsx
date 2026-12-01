@@ -61,7 +61,7 @@ export function Importar({ alCambiar }: { alCambiar: (t: string) => void }) {
   async function importar() {
     if (!res) return;
     const filas = res.propuesta.filter((f) => elegidas.has(f.indice) && f.fecha && f.importe)
-      .map((f) => ({ fecha: f.fecha!, descripcion: f.descripcion, importe: f.importe!, categoriaId: f.categoriaId }));
+      .map((f) => ({ fecha: f.fecha!, descripcion: f.descripcion, importe: f.importe!, categoriaId: f.categoriaId, ...(archivo ? { ref: `${archivo}#${f.indice + 1}` } : {}) }));
     if (!filas.length) { setError('No elegiste ningún movimiento para importar'); return; }
     if (enDolares && !cot.valor()) { setError('Es una cuenta en dólares: escribí la cotización'); return; }
     setImportando(true);

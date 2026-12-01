@@ -4,6 +4,7 @@ import { compromisosPendientes, disponibleReal, EN_PESOS, gastosPorCategoria, re
 import { semaforo } from './monotributo';
 import { estadoPresupuesto } from './presupuesto';
 import { estadoMetas } from './metas';
+import { aPesos, cotizacionVigente, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido } from './cotizaciones';
 import { aPagarHasta } from './tarjetas';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
 
@@ -22,6 +23,7 @@ export const PREGUNTAS_SUGERIDAS = [
   '¿En qué gasto más?',
   '¿Cómo voy con el presupuesto?',
   '¿Cuánto me falta para mis metas?',
+  '¿Cuánto tengo en dólares?',
   '¿Qué vence esta semana?',
   '¿Cuánto debo de tarjeta?',
   '¿Cómo voy con el monotributo?',
@@ -74,6 +76,11 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
   const t = normalizar(pregunta).replace(/[¿?¡!.,]/g, ' ').replace(/\s+/g, ' ');
   const categorias = db.todas<ItemCatalogo>("SELECT id, nombre FROM cuentas WHERE tipo = 'gasto'");
 
+  // Pedidos de consejo o inversión: se filtran ANTES que cualquier otra respuesta.
+  if (/(invert|plazo fijo|acciones|cripto|bitcoin|que hago con|conviene (comprar|vender|invertir|pasar)|compro dolar|vendo dolar)/.test(t)) {
+    return { entendida: true, citas: [], respuesta: 'No doy recomendaciones de inversión ni asesoramiento financiero o contable. Puedo contarte qué pasó con tu plata según lo que cargaste.' };
+  }
+
   // Monotributo
   if (/monotributo|categoria|recategoriz|me paso del tope|tope/.test(t)) {
     const s = semaforo(db, hoy);
@@ -96,6 +103,25 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
     const citas: Cita[] = metas.map((m) => ({ texto: `${m.icono ?? '🎯'} ${m.nombre}: ${m.porcentaje} % · juntaste ${fmt(m.acumulado, m.moneda)} de ${fmt(m.objetivo, m.moneda)}`, fecha: m.fechaObjetivo ?? undefined }));
     const partes = metas.filter((m) => !m.completada).map((m) => `${m.nombre}: te faltan ${fmt(m.falta, m.moneda)}` + (m.aporteMensualNecesario ? ` (unos ${fmt(m.aporteMensualNecesario, m.moneda)} por mes para llegar a tiempo)` : ''));
     return { entendida: true, citas, respuesta: partes.length ? partes.join('. ') + '.' : '¡Completaste todas tus metas!' };
+  }
+
+  // Dólares y cotizaciones
+  if (/\b(dolar|dolares|usd|u\$s|us\$|cotizacion|cotizaciones|mep|blue)\b/.test(t)) {
+    const d = disponibleReal(db, hoy, sumarDias(hoy, 14));
+    const usd = (c: number) => `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const tipo = tipoPreferido(db);
+    const vigente = cotizacionVigente(db, tipo, hoy);
+    const citas: Cita[] = [
+      ...d.dolares.saldos.map((s) => ({ texto: `Saldo de ${s.nombre} (${usd(s.saldo)})` })),
+      ...TIPOS_DOLAR.map((t2) => cotizacionVigente(db, t2, hoy)).filter((c) => c !== null)
+        .map((c) => ({ texto: `Dólar ${NOMBRE_DOLAR[c!.tipo]} cargado`, fecha: c!.fecha, importe: c!.valor })),
+    ];
+    if (!d.dolares.saldos.length) {
+      return { entendida: true, citas, respuesta: 'No tenés cuentas en dólares. Podés agregar una desde Cuentas → Agregar, eligiendo "US$ Dólares".' };
+    }
+    const equivalente = vigente ? ` Con el dólar ${NOMBRE_DOLAR[tipo]} del ${dm(vigente.fecha)} (${$(vigente.valor)}) equivalen a unos ${$(aPesos(d.dolares.totalSaldos, vigente.valor))}, como referencia: no se suman a tu disponible en pesos.` : ' Para ver el equivalente en pesos, cargá una cotización en Cuentas → Dólar y cotizaciones.';
+    const apartado = d.dolares.apartadoMetas ? ` Tenés ${usd(d.dolares.apartadoMetas)} apartados para metas.` : '';
+    return { entendida: true, citas, respuesta: `Tenés ${usd(d.dolares.totalSaldos)} en tus cuentas en dólares.${apartado}${equivalente}` };
   }
 
   // Disponible real
@@ -190,10 +216,6 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
     };
   }
 
-  // Pedidos fuera de alcance: inversiones o asesoramiento.
-  if (/(invert|plazo fijo|dolar|acciones|cripto|bitcoin|conviene|que hago con)/.test(t)) {
-    return { entendida: true, citas: [], respuesta: 'No doy recomendaciones de inversión ni asesoramiento financiero o contable. Puedo contarte qué pasó con tu plata según lo que cargaste.' };
-  }
 
   return { entendida: false, citas: [], respuesta: 'Todavía no sé responder eso. Probá con alguna de estas preguntas:' };
 }

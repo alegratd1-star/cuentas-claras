@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pedir } from '@/lib/base';
 import { aCentavos, dinero } from '@/lib/formato';
 import { interpretar } from '@/core/texto';
-import { describirComprobante, esNotaDeCredito, leerQRArca } from '@/core/qr-arca';
+import { describirComprobante, esNotaDeCredito, leerQRArca, referenciaComprobante } from '@/core/qr-arca';
 import { leerQRDeImagen } from '@/lib/qr';
 import { BOTON_2, Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
 import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
@@ -90,6 +90,7 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [guardando, setGuardando] = useState(false);
   const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'qr'>('manual');
   const [avisoQR, setAvisoQR] = useState('');
+  const [refQR, setRefQR] = useState('');
   const cot = useCotizacion(fecha, true);
   const fotoQR = useRef<HTMLInputElement>(null);
   const [frase, setFrase] = useState('');
@@ -135,12 +136,16 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setDescripcion(describirComprobante(c));
     setOrigen('qr');
     setFaltan(null);
+    const ref = referenciaComprobante(c);
+    setRefQR(ref);
+    const yaCargada = await pedir('comprobanteYaCargado', { ref });
     const regla = await pedir('categorizar', { descripcion: describirComprobante(c), tipo: nc ? 'ingreso' : 'gasto', cuit: c.cuit });
     if (regla.categoriaId) setCategoriaId(regla.categoriaId);
     const avisos: string[] = [];
+    if (yaCargada) avisos.push(`Ya cargaste esta misma factura el ${yaCargada.fecha.slice(8)}/${yaCargada.fecha.slice(5, 7)} (“${yaCargada.descripcion || 'sin detalle'}”). Si la guardás de nuevo, va a quedar dos veces.`);
     if (nc) avisos.push('Es una nota de crédito: se carga como ingreso (devolución).');
     if (c.moneda !== 'PES') avisos.push(`El comprobante está en ${c.moneda}; lo pasé a pesos con la cotización del QR (${c.cotizacion}).`);
-    if (!nc) {
+    if (!nc && !yaCargada) {
       const dup = await pedir('posiblesDuplicados', { importe: pesos, fecha: c.fecha });
       if (dup.length) avisos.push(`Ojo: ya cargaste un gasto igual el ${dup[0].fecha.slice(8)}/${dup[0].fecha.slice(5, 7)} (“${dup[0].descripcion || 'sin detalle'}”, ${dup[0].cuenta}). Si es el mismo, no lo guardes.`);
     }
@@ -168,6 +173,8 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const valorCot = cot.valor();
   const recibe = esCambio && centavos && valorCot ? (monedaCta === 'ARS' ? Math.round((centavos * 100) / valorCot) : Math.round((centavos * valorCot) / 100)) : null;
   const conCot = pideCotizacion ? { cotizacion: valorCot, tipoCotizacion: cot.tipo } : {};
+  // Solo se guarda la referencia si el formulario sigue viniendo del QR.
+  const conRef = origen === 'qr' && refQR ? { ref: { tipo: 'qr' as const, valor: refQR } } : {};
 
   async function guardar() {
     setError('');
@@ -177,10 +184,10 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setGuardando(true);
     try {
       if (tipo === 'gasto') {
-        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot });
+        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot, ...conRef });
         alGuardar(`Gasto guardado: ${dinero(centavos, false, monedaCta)}`);
       } else if (tipo === 'ingreso') {
-        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot });
+        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot, ...conRef });
         alGuardar(`Ingreso guardado: ${dinero(centavos, false, monedaCta)}`);
       } else if (tipo === 'transferencia') {
         if (!dst) throw new Error('Necesitás al menos dos cuentas');

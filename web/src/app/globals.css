@@ -14,8 +14,8 @@
   --color-suave: #EEF3F0;
   --color-atencion-suave: #FBF1DE;
   --color-alerta-suave: #F7E3E0;
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: var(--fuente-inter), "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: var(--fuente-fraunces), "Fraunces", Georgia, "Times New Roman", serif;
 }
 
 @media (prefers-color-scheme: dark) {

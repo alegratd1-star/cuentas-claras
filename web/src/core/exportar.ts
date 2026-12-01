@@ -26,13 +26,13 @@ function numero(centavos: number): string {
 export function movimientosCSV(db: BaseDatos, desde: FechaISO, hasta: FechaISO): string {
   const filas = movimientos(db, 1_000_000).filter((m) => m.fecha >= desde && m.fecha <= hasta).reverse();
   const neutro = new Set(['transferencia', 'pago_tarjeta', 'ajuste', 'cambio']);
-  const lineas = [['Fecha', 'Tipo', 'Detalle', 'Categoría', 'Cuenta', 'Importe', 'Cuotas', 'Moneda', 'Cotización'].join(';')];
+  const lineas = [['Fecha', 'Tipo', 'Detalle', 'Categoría', 'Cuenta', 'Importe', 'Cuotas', 'Moneda', 'Cotización', 'Referencia'].join(';')];
   for (const m of filas) {
     const [a, mes, d] = m.fecha.split('-');
     lineas.push([
       `${d}/${mes}/${a}`, TIPOS[m.tipo] ?? m.tipo, m.descripcion, m.categoria ?? '', m.cuenta ?? '',
       numero(neutro.has(m.tipo) ? Math.abs(m.importe ?? 0) : m.importe ?? 0), m.cuotas ?? '',
-      m.moneda ?? 'ARS', m.cotizacion ? numero(m.cotizacion) : '',
+      m.moneda ?? 'ARS', m.cotizacion ? numero(m.cotizacion) : '', m.referencia ?? '',
     ].map((v) => campo(String(v))).join(';'));
   }
   return lineas.join('\r\n') + '\r\n';

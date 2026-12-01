@@ -6,8 +6,8 @@ import { migrar } from '@/core/esquema';
 import { sembrarCategorias } from '@/core/plan-de-cuentas';
 import { cargarEjemplo } from '@/core/ejemplo';
 import {
-  anularOperacion, archivarCuenta, borrarCompromiso, cambiarCategoria, crearCompromiso, editarCuenta, ErrorContable, marcarRevisada, pagarCompromiso, paraRevisar,
-  registrarCompraEnCuotas, registrarGasto, registrarIngreso, registrarTransferencia,
+  anularOperacion, archivarCuenta, borrarCompromiso, cambiarCategoria, comprobanteYaCargado, crearCompromiso, editarCuenta, ErrorContable, marcarRevisada, pagarCompromiso, papelera, paraRevisar,
+  restaurarOperacion, vencimientosQueUsan, registrarCompraEnCuotas, registrarGasto, registrarIngreso, registrarTransferencia,
 } from '@/core/libro';
 import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/core/alta';
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, proyeccionCierre, resumenMes, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
@@ -18,7 +18,7 @@ import { responder } from '@/core/asistente';
 import { aportar, archivarMeta, crearMeta, editarMeta, estadoMetas } from '@/core/metas';
 import { estadoPresupuesto, guardarPresupuesto, historialPresupuesto, mesDe, quitarPresupuesto } from '@/core/presupuesto';
 import { confirmarRecurrente, descartarRecurrente, detectarRecurrentes } from '@/core/recurrentes';
-import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, proponerRegla } from '@/core/reglas';
+import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, mesesDePresupuestoAfectados, proponerRegla } from '@/core/reglas';
 import { aPesos, borrarCotizacion, cotizacionVigente, guardarCotizacion, guardarTipoPreferido, listarCotizaciones, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido, type TipoDolar } from '@/core/cotizaciones';
 import type { TipoCotizacion } from '@/core/libro';
 import { detectarColumnas, importarFilas, leerCSV, posiblesDuplicados, proponerImportacion, type Columnas, type FilaAImportar } from '@/core/importar';
@@ -153,6 +153,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
+  'restaurarOperacion',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -213,13 +214,16 @@ const acciones = {
   altaCuenta(b: BaseDatos, p: { datos: DatosAlta; hoy: FechaISO }) {
     return altaCuenta(b, p.datos, p.hoy);
   },
-  editarCuenta(b: BaseDatos, p: { id: string; nombre: string; cierre_dia: number | null; vencimiento_dia: number | null }) {
-    editarCuenta(b, p.id, p);
+  editarCuenta(b: BaseDatos, p: { id: string; nombre: string; cierre_dia: number | null; vencimiento_dia: number | null; hoy?: FechaISO }) {
+    editarCuenta(b, p.id, p, p.hoy);
     return true;
   },
-  archivarCuenta(b: BaseDatos, p: { id: string; archivar: boolean }) {
-    archivarCuenta(b, p.id, p.archivar);
+  archivarCuenta(b: BaseDatos, p: { id: string; archivar: boolean; reasignarA?: string }) {
+    archivarCuenta(b, p.id, p.archivar, p.reasignarA);
     return true;
+  },
+  vencimientosQueUsan(b: BaseDatos, p: { id: string }) {
+    return vencimientosQueUsan(b, p.id);
   },
   cargarCuotasEnCurso(b: BaseDatos, p: { datos: Parameters<typeof cargarCuotasEnCurso>[1]; hoy: FechaISO }) {
     return cargarCuotasEnCurso(b, p.datos, p.hoy);
@@ -236,9 +240,19 @@ const acciones = {
   registrarCompraEnCuotas(b: BaseDatos, p: Parameters<typeof registrarCompraEnCuotas>[1]) {
     return registrarCompraEnCuotas(b, p);
   },
-  anularOperacion(b: BaseDatos, p: { id: string }) {
-    anularOperacion(b, p.id);
+  anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
+    anularOperacion(b, p.id, p.motivo ?? '');
     return true;
+  },
+  restaurarOperacion(b: BaseDatos, p: { id: string }) {
+    restaurarOperacion(b, p.id);
+    return true;
+  },
+  papelera(b: BaseDatos) {
+    return papelera(b);
+  },
+  comprobanteYaCargado(b: BaseDatos, p: { ref: string }) {
+    return comprobanteYaCargado(b, p.ref);
   },
   crearCompromiso(b: BaseDatos, p: Parameters<typeof crearCompromiso>[1]) {
     return crearCompromiso(b, p);
@@ -313,6 +327,9 @@ const acciones = {
   },
   anterioresQueCoinciden(b: BaseDatos, p: { reglaId: string }) {
     return anterioresQueCoinciden(b, p.reglaId);
+  },
+  mesesDePresupuestoAfectados(b: BaseDatos, p: { reglaId: string; operacionIds: string[] }) {
+    return mesesDePresupuestoAfectados(b, p.reglaId, p.operacionIds);
   },
   aplicarReglaAAnteriores(b: BaseDatos, p: { reglaId: string; operacionIds: string[] }) {
     return aplicarReglaAAnteriores(b, p.reglaId, p.operacionIds);

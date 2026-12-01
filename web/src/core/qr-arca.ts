@@ -69,6 +69,9 @@ export function leerQRArca(contenido: string): ComprobanteQR | null {
   };
 }
 
+/** Referencia única del comprobante: CUIT-tipo-puntoDeVenta-número. Sirve para detectar si ya se cargó. */
+export const referenciaComprobante = (c: ComprobanteQR) => `${c.cuit}-${c.tipo}-${c.puntoVenta}-${c.numero}`;
+
 /** "Factura C 00003-00001234 · CUIT 20-12345678-9" */
 export function describirComprobante(c: ComprobanteQR): string {
   return `${c.tipoNombre} ${String(c.puntoVenta).padStart(5, '0')}-${String(c.numero).padStart(8, '0')} · CUIT ${formatearCuit(c.cuit)}`;

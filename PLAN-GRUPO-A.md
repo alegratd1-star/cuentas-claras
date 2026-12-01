@@ -1,6 +1,6 @@
 # Plan de implementación · Grupo A + correcciones de la auditoría
 
-Fecha: 01/12/2026 · Estado: **propuesta, pendiente de aprobación** · Base: `AUDITORIA.md` §5 y `evidencias/BENCHMARK-AMPLIADO.md` §2-A
+Fecha: 01/12/2026 · Estado: **aprobado; Fase 0 terminada (0.1 a 0.9), sigue A8** · Base: `AUDITORIA.md` §5 y `evidencias/BENCHMARK-AMPLIADO.md` §2-A
 
 Todo funciona en el teléfono, sin servidor, sin servicios pagos y sin IA externa. La única excepción es la prueba real sin conexión en el celular (H-10), que necesita publicar en un hosting de prueba y queda **como decisión aparte**.
 
@@ -23,6 +23,8 @@ Antes de sumar funciones que proyectan y comparan (A1, A3, A4), los datos histó
 | 0.9 | Prevención | El escenario combinado de la auditoría pasa a ser prueba permanente del proyecto | — |
 
 H-05 (duplicados a mano) se resuelve dentro de **A3**.
+
+**Avance de la Fase 0 (01/12/2026):** los nueve puntos están hechos, con migración v4 sobre bases existentes. Pruebas: 147 pasan (`fase0.test.ts` cubre migración v3→v4, vigencia de cierres, papelera, referencias, auditoría, archivado, dólares y presupuesto afectado; `escenario.test.ts` es el escenario de la auditoría, ahora permanente). En el navegador, en tamaño celular, se probaron anular → papelera → restaurar, archivar con reasignación y la carga local de fuentes, sin pedidos externos. Sigue sin probar en el celular: el aviso de factura repetida con una foto real del QR.
 
 **Decisión de diseño de 0.2:** en vez de marcar "anulada" en la misma tabla, que obligaría a filtrar en decenas de consultas con riesgo de olvidar alguna, la operación y sus asientos se **mueven** a tablas de papelera. Las consultas actuales quedan intactas y no hay posibilidad de que una anulada se cuele en un saldo.
 

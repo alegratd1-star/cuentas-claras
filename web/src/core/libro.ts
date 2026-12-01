@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BaseDatos } from './db';
 import { armar, esFechaISO, partes, type FechaISO } from './fechas';
-import { cierreParaFecha } from './tarjetas';
+import { calendarioTarjeta, desdeParaCambio } from './tarjetas';
 
 export class ErrorContable extends Error {
   constructor(mensaje: string) {
@@ -32,7 +32,8 @@ const id = z.string().min(1);
 const nuevoId = () => crypto.randomUUID();
 const ahora = () => new Date().toISOString();
 
-function auditar(db: BaseDatos, accion: string, detalle: unknown) {
+/** Registro de auditoría: toda acción que cambia datos deja una fila con fecha, acción y detalle. */
+export function auditar(db: BaseDatos, accion: string, detalle: unknown) {
   db.ejecutar('INSERT INTO auditoria(cuando, accion, detalle) VALUES (?,?,?)', [ahora(), accion, JSON.stringify(detalle)]);
 }
 
@@ -65,6 +66,11 @@ export function crearCuenta(db: BaseDatos, datos: z.input<typeof esquemaCuenta>)
       'INSERT INTO cuentas(id,nombre,tipo,subtipo,moneda,cierre_dia,vencimiento_dia,icono) VALUES (?,?,?,?,?,?,?,?)',
       [cuentaId, c.nombre, c.tipo, c.subtipo, c.moneda, c.cierre_dia, c.vencimiento_dia, c.icono],
     );
+    // Una tarjeta arranca con un ciclo "desde siempre"; los cambios posteriores agregan ciclos con vigencia.
+    if (c.subtipo === 'tarjeta') {
+      db.ejecutar('INSERT INTO tarjeta_ciclos(tarjeta_id, desde, cierre_dia, vencimiento_dia) VALUES (?,?,?,?)',
+        [cuentaId, '0000-01-01', c.cierre_dia, c.vencimiento_dia]);
+    }
     auditar(db, 'crear_cuenta', { id: cuentaId, ...c });
   });
   return cuentaId;
@@ -78,29 +84,59 @@ const esquemaEdicion = z.object({
 
 /**
  * Cambia el nombre de una cuenta propia o, en una tarjeta, sus días de cierre y vencimiento.
- * Los días nuevos se aplican a todos los resúmenes (el cálculo es por regla, no guardado).
+ * Los días nuevos rigen desde el primer cierre que todavía no ocurrió: los resúmenes ya cerrados no cambian.
  */
-export function editarCuenta(db: BaseDatos, cuentaId: string, datos: z.input<typeof esquemaEdicion>): void {
+export function editarCuenta(db: BaseDatos, cuentaId: string, datos: z.input<typeof esquemaEdicion>, hoy: FechaISO = hoyISO()): void {
   const c = obtenerCuenta(db, cuentaId);
   if (c.tipo !== 'activo' && c.tipo !== 'pasivo') throw new ErrorContable('Solo se editan cuentas, billeteras o tarjetas');
   const e = esquemaEdicion.parse(datos);
   const esTarjeta = c.subtipo === 'tarjeta';
   if (esTarjeta && (!e.cierre_dia || !e.vencimiento_dia)) throw new ErrorContable('Una tarjeta necesita día de cierre y de vencimiento');
+  const cambianDias = esTarjeta && (e.cierre_dia !== c.cierre_dia || e.vencimiento_dia !== c.vencimiento_dia);
   db.transaccion(() => {
+    if (cambianDias) {
+      const desde = desdeParaCambio(db, cuentaId, hoy);
+      db.ejecutar('INSERT OR REPLACE INTO tarjeta_ciclos(tarjeta_id, desde, cierre_dia, vencimiento_dia) VALUES (?,?,?,?)',
+        [cuentaId, desde, e.cierre_dia, e.vencimiento_dia]);
+    }
     db.ejecutar('UPDATE cuentas SET nombre = ?, cierre_dia = ?, vencimiento_dia = ? WHERE id = ?',
       [e.nombre, esTarjeta ? e.cierre_dia : null, esTarjeta ? e.vencimiento_dia : null, cuentaId]);
     auditar(db, 'editar_cuenta', { id: cuentaId, antes: c, despues: e });
   });
 }
 
-/** Oculta una cuenta que ya no se usa. Solo si quedó en 0: si no, el disponible dejaría de cuadrar. */
-export function archivarCuenta(db: BaseDatos, cuentaId: string, archivar = true): void {
+/** Fecha de hoy (UTC) cuando la pantalla no la pasa; las pantallas pasan la fecha de Argentina. */
+function hoyISO(): FechaISO { return new Date().toISOString().slice(0, 10); }
+
+/** Vencimientos pendientes que se pagan desde esa cuenta. */
+export function vencimientosQueUsan(db: BaseDatos, cuentaId: string): { id: string; nombre: string; vence: string }[] {
+  return db.todas("SELECT id, nombre, vence FROM compromisos WHERE estado = 'pendiente' AND cuenta_pago_id = ? ORDER BY vence", [cuentaId]);
+}
+
+/**
+ * Oculta una cuenta que ya no se usa. Solo si quedó en 0: si no, el disponible dejaría de cuadrar.
+ * Si hay vencimientos pendientes que se pagan desde ella, hay que indicar otra cuenta de pago (`reasignarA`).
+ */
+export function archivarCuenta(db: BaseDatos, cuentaId: string, archivar = true, reasignarA?: string): void {
   const c = obtenerCuenta(db, cuentaId);
+  const pendientes = archivar ? vencimientosQueUsan(db, cuentaId) : [];
   if (archivar) {
     const saldo = db.una<{ s: number | null }>('SELECT SUM(importe) AS s FROM asientos WHERE cuenta_id = ?', [cuentaId])?.s ?? 0;
     if (saldo !== 0) throw new ErrorContable(`"${c.nombre}" todavía tiene saldo. Pasalo a otra cuenta (o pagá la deuda) antes de archivarla.`);
+    if (pendientes.length && !reasignarA) {
+      throw new ErrorContable(`"${c.nombre}" es la cuenta de pago de ${pendientes.length} ${pendientes.length === 1 ? 'vencimiento pendiente' : 'vencimientos pendientes'}: elegí otra cuenta para pagarlos.`);
+    }
+    if (reasignarA) {
+      const otra = obtenerCuenta(db, reasignarA);
+      if (otra.id === c.id || otra.archivada || (otra.tipo !== 'activo' && otra.tipo !== 'pasivo') || otra.moneda !== c.moneda) {
+        throw new ErrorContable('La nueva cuenta de pago tiene que ser otra cuenta activa de la misma moneda');
+      }
+    }
   }
   db.transaccion(() => {
+    if (reasignarA && pendientes.length) {
+      db.ejecutar("UPDATE compromisos SET cuenta_pago_id = ? WHERE estado = 'pendiente' AND cuenta_pago_id = ?", [reasignarA, cuentaId]);
+    }
     db.ejecutar('UPDATE cuentas SET archivada = ? WHERE id = ?', [archivar ? 1 : 0, cuentaId]);
     auditar(db, archivar ? 'archivar_cuenta' : 'desarchivar_cuenta', { id: cuentaId });
   });
@@ -123,6 +159,8 @@ export interface NuevaOperacion {
   asientos: Asiento[];
   /** Centavos de peso por 1 USD. Se guarda tal cual: nunca se recalcula después. */
   cotizacion?: number | null;
+  /** Origen de lo importado (archivo#fila) o escaneado (CUIT-tipo-pv-número). */
+  ref?: { tipo: 'csv' | 'qr'; valor: string } | null;
   tipoCotizacion?: TipoCotizacion | null;
 }
 
@@ -164,8 +202,8 @@ export function registrarOperacion(db: BaseDatos, op: NuevaOperacion, extra?: (o
   db.transaccion(() => {
     // Queda para revisar lo que la app interpretó (texto, voz, QR, importación) o lo que cayó en "Otros".
     const revisar = op.origen === 'texto' || op.origen === 'voz' || op.origen === 'importacion' || op.origen === 'qr' || op.asientos.some((a) => CATEGORIAS_OTROS.includes(a.cuentaId));
-    db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en,revisada,cotizacion,tipo_cotizacion) VALUES (?,?,?,?,?,?,?,?,?)',
-      [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora(), revisar ? 0 : 1, cotizacion, tipoCotizacion]);
+    db.ejecutar('INSERT INTO operaciones(id,fecha,descripcion,tipo,origen,creada_en,revisada,cotizacion,tipo_cotizacion,ref_tipo,ref_valor) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      [operacionId, op.fecha, op.descripcion, op.tipo, op.origen ?? 'manual', ahora(), revisar ? 0 : 1, cotizacion, tipoCotizacion, op.ref?.tipo ?? null, op.ref?.valor ?? null]);
     for (const a of conMoneda) {
       db.ejecutar('INSERT INTO asientos(operacion_id,cuenta_id,importe,moneda) VALUES (?,?,?,?)', [operacionId, a.cuentaId, a.importe, a.moneda]);
     }
@@ -200,6 +238,7 @@ export function paraRevisar(db: BaseDatos): ParaRevisar[] {
 
 export function marcarRevisada(db: BaseDatos, operacionId: string): void {
   db.ejecutar('UPDATE operaciones SET revisada = 1 WHERE id = ?', [operacionId]);
+  auditar(db, 'marcar_revisada', { id: operacionId });
 }
 
 /**
@@ -228,6 +267,7 @@ const esquemaGasto = z.object({
   origen: z.enum(['manual', 'texto', 'voz', 'importacion', 'compromiso', 'qr']).default('manual'),
   cotizacion: z.number().int().positive().nullable().optional(),
   tipoCotizacion: z.enum(['oficial', 'mep', 'blue', 'manual']).nullable().optional(),
+  ref: z.object({ tipo: z.enum(['csv', 'qr']), valor: z.string().min(1) }).nullable().optional(),
 });
 
 export function registrarGasto(db: BaseDatos, datos: z.input<typeof esquemaGasto>): string {
@@ -238,7 +278,7 @@ export function registrarGasto(db: BaseDatos, datos: z.input<typeof esquemaGasto
   return registrarOperacion(db, {
     fecha: g.fecha, descripcion: g.descripcion, tipo: 'gasto', origen: g.origen,
     // En dólares la cotización solo se guarda (para reportes en pesos); en pesos no se usa.
-    cotizacion: medio.moneda === 'USD' ? g.cotizacion : null, tipoCotizacion: medio.moneda === 'USD' ? g.tipoCotizacion : null,
+    cotizacion: medio.moneda === 'USD' ? g.cotizacion : null, tipoCotizacion: medio.moneda === 'USD' ? g.tipoCotizacion : null, ref: g.ref,
     asientos: [{ cuentaId: g.categoriaId, importe: g.importe }, { cuentaId: g.cuentaId, importe: -g.importe }],
   });
 }
@@ -249,6 +289,7 @@ const esquemaIngreso = z.object({
   origen: z.enum(['manual', 'texto', 'voz', 'importacion', 'compromiso', 'qr']).default('manual'),
   cotizacion: z.number().int().positive().nullable().optional(),
   tipoCotizacion: z.enum(['oficial', 'mep', 'blue', 'manual']).nullable().optional(),
+  ref: z.object({ tipo: z.enum(['csv', 'qr']), valor: z.string().min(1) }).nullable().optional(),
 });
 
 export function registrarIngreso(db: BaseDatos, datos: z.input<typeof esquemaIngreso>): string {
@@ -258,7 +299,7 @@ export function registrarIngreso(db: BaseDatos, datos: z.input<typeof esquemaIng
   if (destino.tipo !== 'activo') throw new ErrorContable('El ingreso tiene que entrar a una cuenta o billetera');
   return registrarOperacion(db, {
     fecha: g.fecha, descripcion: g.descripcion, tipo: 'ingreso', origen: g.origen,
-    cotizacion: destino.moneda === 'USD' ? g.cotizacion : null, tipoCotizacion: destino.moneda === 'USD' ? g.tipoCotizacion : null,
+    cotizacion: destino.moneda === 'USD' ? g.cotizacion : null, tipoCotizacion: destino.moneda === 'USD' ? g.tipoCotizacion : null, ref: g.ref,
     asientos: [{ cuentaId: g.cuentaId, importe: g.importe }, { cuentaId: g.categoriaId, importe: -g.importe }],
   });
 }
@@ -331,7 +372,7 @@ export function registrarCompraEnCuotas(db: BaseDatos, datos: z.input<typeof esq
   if (tarjeta.subtipo !== 'tarjeta' || !tarjeta.cierre_dia || !tarjeta.vencimiento_dia) throw new ErrorContable('Las cuotas se cargan sobre una tarjeta de crédito');
   if (obtenerCuenta(db, c.categoriaId).tipo !== 'gasto') throw new ErrorContable('La categoría elegida no es de gastos');
   const total = c.importeCuota * c.cuotas;
-  const primerCierre = cierreParaFecha(c.fecha, tarjeta.cierre_dia);
+  const primerCierre = calendarioTarjeta(db, c.tarjetaId).cierreParaFecha(c.fecha);
   return registrarOperacion(db, {
     fecha: c.fecha, descripcion: c.descripcion, tipo: 'compra_cuotas',
     asientos: [{ cuentaId: c.categoriaId, importe: total }, { cuentaId: c.tarjetaId, importe: -total }],
@@ -356,11 +397,22 @@ export function registrarSaldoInicial(db: BaseDatos, datos: { cuentaId: string; 
   });
 }
 
-export function anularOperacion(db: BaseDatos, operacionId: string): void {
+/**
+ * Anular NO borra: la operación, sus asientos y su plan de cuotas pasan a la papelera (tablas *_anuladas),
+ * dejan de contar en saldos y reportes, y se pueden restaurar tal cual con `restaurarOperacion`.
+ */
+export function anularOperacion(db: BaseDatos, operacionId: string, motivo = ''): void {
   db.transaccion(() => {
     const op = db.una('SELECT * FROM operaciones WHERE id = ?', [operacionId]);
     if (!op) throw new ErrorContable('La operación no existe');
     const asientos = db.todas('SELECT cuenta_id, importe FROM asientos WHERE operacion_id = ?', [operacionId]);
+    const compromisoId = db.una<{ id: string }>('SELECT id FROM compromisos WHERE operacion_id = ?', [operacionId])?.id ?? null;
+    // Copia a la papelera antes de sacarla del libro.
+    db.ejecutar(`INSERT INTO operaciones_anuladas(id, fecha, descripcion, tipo, origen, creada_en, revisada, cotizacion, tipo_cotizacion, ref_tipo, ref_valor, anulada_en, motivo, compromiso_id)
+      SELECT id, fecha, descripcion, tipo, origen, creada_en, revisada, cotizacion, tipo_cotizacion, ref_tipo, ref_valor, ?, ?, ? FROM operaciones WHERE id = ?`,
+      [ahora(), motivo.trim(), compromisoId, operacionId]);
+    db.ejecutar('INSERT INTO asientos_anulados(operacion_id, cuenta_id, importe, moneda) SELECT operacion_id, cuenta_id, importe, moneda FROM asientos WHERE operacion_id = ?', [operacionId]);
+    db.ejecutar('INSERT INTO planes_cuotas_anulados SELECT operacion_id, tarjeta_id, cuotas, importe_cuota, primer_cierre FROM planes_cuotas WHERE operacion_id = ?', [operacionId]);
     // Si pagaba un vencimiento: vuelve a quedar pendiente y se quita el del mes siguiente que había generado el pago.
     const pagado = db.una<{ id: string; nombre: string; vence: string; recurrencia: string | null }>(
       'SELECT id, nombre, vence, recurrencia FROM compromisos WHERE operacion_id = ?', [operacionId]);
@@ -373,8 +425,48 @@ export function anularOperacion(db: BaseDatos, operacionId: string): void {
       }
     }
     db.ejecutar('DELETE FROM operaciones WHERE id = ?', [operacionId]);
-    auditar(db, 'anular_operacion', { operacion: op, asientos });
+    auditar(db, 'anular_operacion', { operacion: op, asientos, motivo });
   });
+}
+
+/** Devuelve una operación de la papelera al libro, con el mismo identificador, asientos y plan de cuotas. */
+export function restaurarOperacion(db: BaseDatos, operacionId: string): void {
+  db.transaccion(() => {
+    const op = db.una<{ compromiso_id: string | null }>('SELECT * FROM operaciones_anuladas WHERE id = ?', [operacionId]);
+    if (!op) throw new ErrorContable('La operación no está en la papelera');
+    db.ejecutar(`INSERT INTO operaciones(id, fecha, descripcion, tipo, origen, creada_en, revisada, cotizacion, tipo_cotizacion, ref_tipo, ref_valor)
+      SELECT id, fecha, descripcion, tipo, origen, creada_en, revisada, cotizacion, tipo_cotizacion, ref_tipo, ref_valor FROM operaciones_anuladas WHERE id = ?`, [operacionId]);
+    db.ejecutar('INSERT INTO asientos(operacion_id, cuenta_id, importe, moneda) SELECT operacion_id, cuenta_id, importe, moneda FROM asientos_anulados WHERE operacion_id = ?', [operacionId]);
+    db.ejecutar('INSERT INTO planes_cuotas SELECT operacion_id, tarjeta_id, cuotas, importe_cuota, primer_cierre FROM planes_cuotas_anulados WHERE operacion_id = ?', [operacionId]);
+    const control = db.todas<{ s: number }>('SELECT SUM(importe) AS s FROM asientos WHERE operacion_id = ? GROUP BY moneda', [operacionId]);
+    if (control.some((c) => c.s !== 0)) throw new ErrorContable('La operación de la papelera no cuadra; no se restauró');
+    // Si pagaba un vencimiento que sigue pendiente, vuelve a quedar pagado (y se agenda el siguiente si es mensual).
+    if (op.compromiso_id) {
+      const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null; moneda: Moneda }>(
+        'SELECT * FROM compromisos WHERE id = ?', [op.compromiso_id]);
+      if (c && c.estado === 'pendiente') {
+        db.ejecutar("UPDATE compromisos SET estado = 'pagado', operacion_id = ? WHERE id = ?", [operacionId, c.id]);
+        const siguiente = siguienteVencimiento(c.vence);
+        const yaEsta = db.una("SELECT 1 FROM compromisos WHERE estado = 'pendiente' AND nombre = ? AND vence = ?", [c.nombre, siguiente]);
+        if (c.recurrencia === 'mensual' && !yaEsta) {
+          crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguiente, categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono, moneda: c.moneda });
+        }
+      }
+    }
+    db.ejecutar('DELETE FROM operaciones_anuladas WHERE id = ?', [operacionId]);
+    auditar(db, 'restaurar_operacion', { id: operacionId });
+  });
+}
+
+export interface Anulada { id: string; fecha: FechaISO; descripcion: string; tipo: string; anulada_en: string; motivo: string; importe: number; moneda: Moneda }
+
+/** Lo que está en la papelera, lo más reciente primero. */
+export function papelera(db: BaseDatos): Anulada[] {
+  return db.todas<Anulada>(
+    `SELECT o.id, o.fecha, o.descripcion, o.tipo, o.anulada_en, o.motivo,
+            (SELECT MAX(ABS(importe)) FROM asientos_anulados WHERE operacion_id = o.id) AS importe,
+            (SELECT moneda FROM asientos_anulados WHERE operacion_id = o.id ORDER BY ABS(importe) DESC LIMIT 1) AS moneda
+       FROM operaciones_anuladas o ORDER BY o.anulada_en DESC`);
 }
 
 /* ---------- Compromisos (vencimientos) ---------- */
@@ -436,4 +528,10 @@ export function pagarCompromiso(db: BaseDatos, compromisoId: string, pago: { fec
     }
   });
   return operacionId;
+}
+
+/** Una factura escaneada (por su referencia CUIT-tipo-pv-número) ya cargada y vigente, si existe. */
+export function comprobanteYaCargado(db: BaseDatos, refValor: string): { id: string; fecha: FechaISO; descripcion: string } | null {
+  return db.una<{ id: string; fecha: string; descripcion: string }>(
+    "SELECT id, fecha, descripcion FROM operaciones WHERE ref_tipo = 'qr' AND ref_valor = ? LIMIT 1", [refValor]) ?? null;
 }

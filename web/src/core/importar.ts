@@ -203,7 +203,7 @@ export function proponerImportacion(db: BaseDatos, filas: string[][], encabezado
   return out;
 }
 
-export interface FilaAImportar { fecha: FechaISO; descripcion: string; importe: number; categoriaId: string | null }
+export interface FilaAImportar { fecha: FechaISO; descripcion: string; importe: number; categoriaId: string | null; /** archivo#fila de origen */ ref?: string }
 
 /**
  * Graba las filas elegidas. Salidas = gastos (categoría sugerida u "Otros gastos"); entradas = ingresos
@@ -221,12 +221,12 @@ export function importarFilas(db: BaseDatos, cuentaId: string, filas: FilaAImpor
       const monto = Math.abs(f.importe);
       if (f.importe < 0) {
         const cat = f.categoriaId && obtenerCuenta(db, f.categoriaId).tipo === 'gasto' ? f.categoriaId : 'cat-otros-gastos';
-        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'gasto', origen: 'importacion', ...cot,
+        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'gasto', origen: 'importacion', ...cot, ref: f.ref ? { tipo: 'csv', valor: f.ref } : null,
           asientos: [{ cuentaId: cat, importe: monto }, { cuentaId: cuenta.id, importe: -monto }] });
       } else {
         if (cuenta.subtipo === 'tarjeta') throw new ErrorContable('Los pagos de tarjeta se cargan desde Registrar → Entre cuentas');
         const cat = f.categoriaId && obtenerCuenta(db, f.categoriaId).tipo === 'ingreso' ? f.categoriaId : 'cat-otros-ingresos';
-        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'ingreso', origen: 'importacion', ...cot,
+        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'ingreso', origen: 'importacion', ...cot, ref: f.ref ? { tipo: 'csv', valor: f.ref } : null,
           asientos: [{ cuentaId: cuenta.id, importe: monto }, { cuentaId: cat, importe: -monto }] });
       }
     }

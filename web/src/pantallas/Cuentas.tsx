@@ -75,7 +75,8 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
 
       <TusDatos hoy={hoy} alCambiar={alCambiar} alReiniciar={alReiniciar} />
 
-      {editando && <HojaEditar cuenta={editando} alCerrar={() => setEditando(undefined)} alGuardar={listo} />}
+      {editando && <HojaEditar hoy={hoy} cuenta={editando} otras={datos.activas.filter((c) => c.id !== editando.id && (c.tipo === 'activo' || c.tipo === 'pasivo') && c.moneda === editando.moneda)}
+        alCerrar={() => setEditando(undefined)} alGuardar={listo} />}
       {dolar && <HojaCotizaciones hoy={hoy} alCerrar={() => setDolar(false)} alCambiar={alCambiar} />}
       {cuotas && <HojaCuotasEnCurso hoy={hoy} tarjetas={tarjetas} alCerrar={() => setCuotas(false)} alGuardar={listo} />}
     </>
@@ -93,26 +94,33 @@ function FilaCuenta({ c, detalle, alTocar }: { c: Cuenta; detalle: string; alToc
   );
 }
 
-function HojaEditar({ cuenta, alCerrar, alGuardar }: { cuenta: Cuenta; alCerrar: () => void; alGuardar: (t: string) => void }) {
+function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar }: { hoy: string; cuenta: Cuenta; otras: Cuenta[]; alCerrar: () => void; alGuardar: (t: string) => void }) {
   const esTarjeta = cuenta.subtipo === 'tarjeta';
   const [nombre, setNombre] = useState(cuenta.nombre);
   const [cierre, setCierre] = useState(String(cuenta.cierre_dia ?? ''));
   const [vence, setVence] = useState(String(cuenta.vencimiento_dia ?? ''));
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
+  // Vencimientos pendientes que se pagan desde esta cuenta: al archivarla hay que elegir otra.
+  const [usan, setUsan] = useState<{ id: string; nombre: string; vence: string }[]>();
+  const [reasignarA, setReasignarA] = useState(otras[0]?.id ?? '');
 
   async function guardar() {
     setError(''); setGuardando(true);
     try {
-      await pedir('editarCuenta', { id: cuenta.id, nombre, cierre_dia: esTarjeta ? Number(cierre) || 0 : null, vencimiento_dia: esTarjeta ? Number(vence) || 0 : null });
+      await pedir('editarCuenta', { id: cuenta.id, nombre, cierre_dia: esTarjeta ? Number(cierre) || 0 : null, vencimiento_dia: esTarjeta ? Number(vence) || 0 : null, hoy });
       alGuardar('Cambios guardados');
     } catch (e) { setError((e as Error).message); setGuardando(false); }
   }
 
   async function archivar() {
-    if (!window.confirm(`¿Archivar "${cuenta.nombre}"? Deja de aparecer, pero sus movimientos se conservan y la podés recuperar.`)) return;
+    setError('');
     try {
-      await pedir('archivarCuenta', { id: cuenta.id, archivar: true });
+      const pendientes = usan ?? await pedir('vencimientosQueUsan', { id: cuenta.id });
+      if (pendientes.length && !usan) { setUsan(pendientes); return; } // primero se muestra a qué cuenta pasarlos
+      if (pendientes.length && !reasignarA) { setError('Elegí otra cuenta para pagar esos vencimientos.'); return; }
+      if (!window.confirm(`¿Archivar "${cuenta.nombre}"? Deja de aparecer, pero sus movimientos se conservan y la podés recuperar.`)) return;
+      await pedir('archivarCuenta', { id: cuenta.id, archivar: true, ...(pendientes.length ? { reasignarA } : {}) });
       alGuardar(`${cuenta.nombre} archivada`);
     } catch (e) { setError((e as Error).message); }
   }
@@ -132,12 +140,22 @@ function HojaEditar({ cuenta, alCerrar, alGuardar }: { cuenta: Cuenta; alCerrar:
               <input className={`${CAMPO} num mt-1`} inputMode="numeric" value={vence} onChange={(e) => setVence(e.target.value.replace(/\D/g, ''))} />
             </label>
           </div>
-          <p className="mb-3 text-xs text-tenue">Los días nuevos cambian el cálculo de todos los resúmenes de esta tarjeta.</p>
+          <p className="mb-3 text-xs text-tenue">Los días nuevos rigen desde el próximo cierre. Los resúmenes ya cerrados no cambian.</p>
         </>
+      )}
+      {usan && usan.length > 0 && (
+        <div className="mb-3 rounded-xl border border-linea p-3 text-sm">
+          <p className="mb-2">Desde esta cuenta se pagan {usan.length === 1 ? 'un vencimiento' : `${usan.length} vencimientos`}: {usan.map((v) => v.nombre).join(', ')}. ¿Desde qué cuenta se pagan ahora?</p>
+          {otras.length ? (
+            <select aria-label="Nueva cuenta de pago" className={CAMPO} value={reasignarA} onChange={(e) => setReasignarA(e.target.value)}>
+              {otras.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          ) : <p className="text-alerta">No tenés otra cuenta en la misma moneda. Agregá una o cambiá esos vencimientos antes de archivar.</p>}
+        </div>
       )}
       <MensajeError texto={error} />
       <Botones guardando={guardando} alCancelar={alCerrar} />
-      <button type="button" onClick={archivar} className="mt-3 w-full text-sm font-semibold text-tenue">Archivar esta cuenta</button>
+      <button type="button" onClick={archivar} className="mt-3 w-full text-sm font-semibold text-tenue">{usan?.length ? 'Pasar los vencimientos y archivar' : 'Archivar esta cuenta'}</button>
     </Hoja>
   );
 }

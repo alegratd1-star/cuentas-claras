@@ -1,6 +1,7 @@
 import type { BaseDatos } from './db';
 import { armar, partes, sumarDias, type FechaISO } from './fechas';
 import { EN_PESOS } from './panel';
+import { auditar } from './libro';
 
 /*
  * Semáforo de Monotributo: compara lo cobrado en los últimos 12 meses con el tope de tu categoría.
@@ -53,6 +54,7 @@ export function guardarCategoria(db: BaseDatos, letra: Letra | null): void {
   if (letra && !LETRAS.includes(letra)) throw new Error('Categoría inválida');
   if (letra) db.ejecutar("INSERT OR REPLACE INTO meta(clave, valor) VALUES ('monotributo_categoria', ?)", [letra]);
   else db.ejecutar("DELETE FROM meta WHERE clave = 'monotributo_categoria'");
+  auditar(db, 'guardar_categoria_monotributo', { letra });
 }
 
 export type Color = 'verde' | 'amarillo' | 'rojo';
