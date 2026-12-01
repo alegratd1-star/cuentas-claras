@@ -12,7 +12,15 @@ Fecha: 30/11/2026 · Estado: **aprobado; en implementación** · Rama base: `eta
   - Exportación con columnas Moneda y Cotización al final.
   - 15 pruebas nuevas, incluida la migración desde una base v2 con datos; 73 en total.
   - Verificado en el navegador: alta de cuenta en USD, cotización, gasto en USD, compra de dólares y bloque "Tus dólares" separado del disponible.
-- Pasos 2 a 5: pendientes.
+- **Paso 2 · Reglas de categorización — hecho (30/11/2026).**
+  - `claveComercio()` compartida (la usarán los recurrentes).
+  - Un único `categorizar()` con prioridad CUIT > exacta por cuenta > exacta > contiene más larga > palabras clave.
+  - Lo usan la importación (gastos e ingresos), el registro por texto y voz, y el QR (por CUIT del emisor).
+  - Al corregir una categoría se propone la regla con palabra clave editable, "que contenga" o "exacta" y opción "solo para esta cuenta". Se crea solo si se confirma.
+  - Después ofrece corregir los anteriores que coinciden: elegidos uno por uno, auditado.
+  - Pantalla de reglas para cambiar la categoría, pausar, borrar o agregar a mano.
+  - 11 pruebas nuevas; 84 en total.
+- Pasos 3 a 5: pendientes.
 
 Las cinco funcionan en el teléfono, sin servidor, sin servicios pagos y sin IA externa: todo se resuelve con reglas y cálculos locales sobre la base SQLite del dispositivo.
 

@@ -1,7 +1,8 @@
 import type { BaseDatos } from './db';
 import { armar, esFechaISO, sumarDias, type FechaISO } from './fechas';
 import { obtenerCuenta, registrarOperacion, ErrorContable, type TipoCotizacion } from './libro';
-import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
+import { normalizar, type ItemCatalogo } from './texto';
+import { categorizar } from './reglas';
 
 /*
  * Importación de movimientos desde un CSV (resumen del banco, de Mercado Pago, etc.).
@@ -195,7 +196,9 @@ export function proponerImportacion(db: BaseDatos, filas: string[][], encabezado
     // En una tarjeta, una entrada es un pago o una devolución: el pago se registra desde la cuenta que paga
     // (Entre cuentas), así que no se importa para no contarlo dos veces.
     if (cuenta.subtipo === 'tarjeta' && importe > 0) { out.push({ ...base, estado: 'pago_tarjeta' }); continue; }
-    out.push({ ...base, categoriaId: importe < 0 ? categoriaDeGastoMencionada(descripcion, categorias) : null });
+    // Mismo camino que el resto de la app: reglas propias primero, después palabras clave.
+    void categorias;
+    out.push({ ...base, categoriaId: categorizar(db, { descripcion, tipo: importe < 0 ? 'gasto' : 'ingreso', cuentaId }).categoriaId });
   }
   return out;
 }
@@ -222,8 +225,9 @@ export function importarFilas(db: BaseDatos, cuentaId: string, filas: FilaAImpor
           asientos: [{ cuentaId: cat, importe: monto }, { cuentaId: cuenta.id, importe: -monto }] });
       } else {
         if (cuenta.subtipo === 'tarjeta') throw new ErrorContable('Los pagos de tarjeta se cargan desde Registrar → Entre cuentas');
+        const cat = f.categoriaId && obtenerCuenta(db, f.categoriaId).tipo === 'ingreso' ? f.categoriaId : 'cat-otros-ingresos';
         registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'ingreso', origen: 'importacion', ...cot,
-          asientos: [{ cuentaId: cuenta.id, importe: monto }, { cuentaId: 'cat-otros-ingresos', importe: -monto }] });
+          asientos: [{ cuentaId: cuenta.id, importe: monto }, { cuentaId: cat, importe: -monto }] });
       }
     }
   });

@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, proponerRegla } from '@/core/reglas';
 import { aPesos, borrarCotizacion, cotizacionVigente, guardarCotizacion, guardarTipoPreferido, listarCotizaciones, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido, type TipoDolar } from '@/core/cotizaciones';
 import type { TipoCotizacion } from '@/core/libro';
 import { detectarColumnas, importarFilas, leerCSV, posiblesDuplicados, proponerImportacion, type Columnas, type FilaAImportar } from '@/core/importar';
@@ -148,6 +149,7 @@ const MUTANTES = new Set([
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
+  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -283,6 +285,32 @@ const acciones = {
   guardarTipoPreferido(b: BaseDatos, p: { tipo: TipoDolar }) {
     guardarTipoPreferido(b, p.tipo);
     return true;
+  },
+  categorizar(b: BaseDatos, p: Parameters<typeof categorizar>[1]) {
+    return categorizar(b, p);
+  },
+  proponerRegla(b: BaseDatos, p: { operacionId: string }) {
+    return proponerRegla(b, p.operacionId);
+  },
+  guardarRegla(b: BaseDatos, p: Parameters<typeof guardarRegla>[1]) {
+    return guardarRegla(b, p);
+  },
+  editarRegla(b: BaseDatos, p: { id: string; clave?: string; alcance?: 'exacta' | 'contiene'; categoriaId?: string; activa?: boolean }) {
+    editarRegla(b, p.id, p);
+    return true;
+  },
+  borrarRegla(b: BaseDatos, p: { id: string }) {
+    borrarRegla(b, p.id);
+    return true;
+  },
+  listarReglas(b: BaseDatos) {
+    return listarReglas(b);
+  },
+  anterioresQueCoinciden(b: BaseDatos, p: { reglaId: string }) {
+    return anterioresQueCoinciden(b, p.reglaId);
+  },
+  aplicarReglaAAnteriores(b: BaseDatos, p: { reglaId: string; operacionIds: string[] }) {
+    return aplicarReglaAAnteriores(b, p.reglaId, p.operacionIds);
   },
   paraRevisar(b: BaseDatos) {
     return paraRevisar(b);

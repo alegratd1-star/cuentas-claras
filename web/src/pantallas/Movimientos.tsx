@@ -5,11 +5,12 @@ import { dinero } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON, BOTON_2, CAMPO, Cargando, Icono, Tarjeta, useCatalogo } from '@/ui/comunes';
 import { diaMes } from '@/lib/formato';
+import { HojaAprender } from './HojaAprender';
 
 type Pendiente = ReturnType<Acciones['paraRevisar']>[number];
 
 /** Lo cargado por texto/voz o en "Otros": se confirma o se corrige la categoría. */
-function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (t: string) => void }) {
+function BandejaRevision({ version, alCambiar, alCorregir }: { version: number; alCambiar: (t: string) => void; alCorregir: (operacionId: string) => void }) {
   const [items, setItems] = useState<Pendiente[]>();
   const catalogo = useCatalogo();
   useEffect(() => { pedir('paraRevisar').then(setItems); }, [version]);
@@ -29,7 +30,7 @@ function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (
             <p className="text-[12px] text-tenue">{diaMes(m.fecha)} · {m.cuenta} · {m.origen === 'voz' ? '🎤 dictado' : m.origen === 'texto' ? '✍️ escrito' : m.origen === 'importacion' ? '📥 importado' : 'cargado a mano'}</p>
             <div className="mt-1.5 flex gap-2">
               <select aria-label={`Categoría de ${m.descripcion || m.categoria}`} className={`${CAMPO} flex-1 py-2 text-sm`} defaultValue={m.categoriaId}
-                onChange={async (e) => { await pedir('cambiarCategoria', { id: m.id, categoriaId: e.target.value }); alCambiar('Categoría cambiada'); }}>
+                onChange={async (e) => { await pedir('cambiarCategoria', { id: m.id, categoriaId: e.target.value }); alCambiar('Categoría cambiada'); alCorregir(m.id); }}>
                 {opciones.map((c) => <option key={c.id} value={c.id}>{c.icono ? `${c.icono} ` : ''}{c.nombre}</option>)}
               </select>
               <button type="button" className={`${BOTON} min-h-10 text-sm`}
@@ -51,6 +52,8 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   const [lista, setLista] = useState<Movimiento[]>();
   const [buscar, setBuscar] = useState('');
   const [abierto, setAbierto] = useState<string>();
+  // Después de corregir una categoría se ofrece aprender la regla (solo si la persona confirma).
+  const [aprender, setAprender] = useState<string>();
 
   const catalogo = useCatalogo();
   const cargar = useCallback(() => pedir('movimientos', { limite: 300 }).then(setLista), []);
@@ -75,12 +78,14 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
     try {
       await pedir('cambiarCategoria', { id: m.id, categoriaId });
       alCambiar('Categoría cambiada');
+      setAprender(m.id);
     } catch (e) { window.alert((e as Error).message); }
   }
 
   return (
     <>
-      <BandejaRevision version={version} alCambiar={alCambiar} />
+      <BandejaRevision version={version} alCambiar={alCambiar} alCorregir={setAprender} />
+      {aprender && <HojaAprender operacionId={aprender} alCerrar={() => setAprender(undefined)} alCambiar={(t) => { setAprender(undefined); alCambiar(t); }} />}
       <input type="search" aria-label="Buscar movimientos" placeholder="🔍 Buscar por detalle, categoría o cuenta"
         className="mt-3 w-full rounded-xl border border-linea bg-superficie px-3 py-3 text-base" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
 

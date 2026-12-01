@@ -88,7 +88,7 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [descripcion, setDescripcion] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'importacion'>('manual');
+  const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'qr'>('manual');
   const [avisoQR, setAvisoQR] = useState('');
   const cot = useCotizacion(fecha, true);
   const fotoQR = useRef<HTMLInputElement>(null);
@@ -96,7 +96,7 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [faltan, setFaltan] = useState<string[] | null>(null);
 
   /** Completa el formulario a partir de una frase. No guarda: la persona revisa y confirma. */
-  function aplicarFrase(texto: string, via: 'texto' | 'voz') {
+  async function aplicarFrase(texto: string, via: 'texto' | 'voz') {
     if (!catalogo || !texto.trim()) return;
     const r = interpretar(texto, { categoriasGasto: catalogo.categoriasGasto, categoriasIngreso: catalogo.categoriasIngreso, cuentas: catalogo.medios }, hoy);
     setTipo(r.tipo);
@@ -110,6 +110,14 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setOrigen(via);
     setFaltan(r.faltan);
     setError('');
+    // Las reglas propias (aprendidas de tus correcciones) tienen prioridad sobre las palabras clave.
+    if (r.tipo === 'gasto' || r.tipo === 'ingreso' || r.tipo === 'cuotas') {
+      const c = await pedir('categorizar', { descripcion: texto, tipo: r.tipo === 'ingreso' ? 'ingreso' : 'gasto', cuentaId: r.cuentaId });
+      if (c.fuente === 'regla' && c.categoriaId) {
+        setCategoriaId(c.categoriaId);
+        setFaltan(r.faltan.filter((f) => f !== 'categoría'));
+      }
+    }
   }
 
   /** Completa el formulario con el QR de una factura de ARCA y avisa si parece ya cargada. */
@@ -125,8 +133,10 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     setImporte(new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(pesos / 100));
     setFecha(c.fecha <= hoy ? c.fecha : hoy);
     setDescripcion(describirComprobante(c));
-    setOrigen('importacion');
+    setOrigen('qr');
     setFaltan(null);
+    const regla = await pedir('categorizar', { descripcion: describirComprobante(c), tipo: nc ? 'ingreso' : 'gasto', cuit: c.cuit });
+    if (regla.categoriaId) setCategoriaId(regla.categoriaId);
     const avisos: string[] = [];
     if (nc) avisos.push('Es una nota de crédito: se carga como ingreso (devolución).');
     if (c.moneda !== 'PES') avisos.push(`El comprobante está en ${c.moneda}; lo pasé a pesos con la cotización del QR (${c.cotizacion}).`);
