@@ -10,7 +10,64 @@ import { colorUso } from './Presupuesto';
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
-export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas') => void }) {
+type Aviso = Panel['avisos'][number];
+
+/** Tarjeta de avisos (A3): solo informa. Un duplicado se resuelve anulando uno (va a la papelera) o descartando el aviso. */
+function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: string) => void }) {
+  const [abiertos, setAbiertos] = useState(false);
+  const [ocupado, setOcupado] = useState('');
+  const [error, setError] = useState('');
+  if (avisos.length === 0) return null;
+  const visibles = abiertos ? avisos : avisos.slice(0, 3);
+
+  async function hacer(clave: string, accion: () => Promise<unknown>, texto: string) {
+    setOcupado(clave); setError('');
+    try { await accion(); alCambiar(texto); } catch (e) { setError((e as Error).message); } finally { setOcupado(''); }
+  }
+  const descartar = (a: Aviso, texto: string) => hacer(a.clave, () => pedir('descartarAviso', { clave: a.clave }), texto);
+  const det = (d: string) => (d ? `“${d}”` : 'sin detalle');
+  const chico = 'min-h-9 rounded-lg px-3 text-[13px] font-semibold disabled:opacity-60';
+
+  return (
+    <Tarjeta titulo={`Avisos (${avisos.length})`}>
+      {visibles.map((a) => (
+        <div key={a.clave} className="border-b border-linea py-3 first:pt-0 last:border-0 last:pb-0">
+          {a.tipo === 'duplicado' && (
+            <>
+              <p className="text-sm"><b>🔁 ¿Cargado dos veces?</b> {dinero(a.importe, false, a.moneda)} en {a.cuenta}: el {diaMes(a.primero.fecha)} ({det(a.primero.descripcion)}) y el {diaMes(a.segundo.fecha)} ({det(a.segundo.descripcion)}).</p>
+              <p className="mt-0.5 text-[12.5px] text-tenue">Si es el mismo gasto, anulá el segundo: va a la papelera de Movimientos y lo podés restaurar.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={!!ocupado} className={`${chico} bg-tinta text-papel`}
+                  onClick={() => hacer(a.clave, () => pedir('anularOperacion', { id: a.segundo.id, motivo: 'Duplicado (aviso)' }), 'Anulado: quedó en la papelera de Movimientos')}>Anular el del {diaMes(a.segundo.fecha)}</button>
+                <button type="button" disabled={!!ocupado} className={`${chico} border border-linea`} onClick={() => descartar(a, 'Listo, no vuelvo a avisar de esos dos')}>Son dos gastos distintos</button>
+              </div>
+            </>
+          )}
+          {a.tipo === 'aumento' && (
+            <>
+              <p className="text-sm"><b>📈 {a.nombre} subió {a.porcentaje} %</b>: pagaste {dinero(a.ahora, false, a.moneda)} el {diaMes(a.movimiento.fecha)}; antes solía ser {dinero(a.antes, false, a.moneda)}.</p>
+              <p className="mt-0.5 text-[12.5px] text-tenue">Comparado con tus {a.pagosAnteriores} pagos anteriores desde {a.cuenta}. Si tenés un vencimiento o presupuesto para esto, quizás quieras actualizarlo.</p>
+              <div className="mt-2"><button type="button" disabled={!!ocupado} className={`${chico} border border-linea`} onClick={() => descartar(a, 'Entendido')}>Entendido</button></div>
+            </>
+          )}
+          {a.tipo === 'inusual' && (
+            <>
+              <p className="text-sm"><b>{a.icono ?? '⚠️'} Gasto alto en {a.categoria}</b>: {dinero(a.importe, false, a.moneda)} el {diaMes(a.movimiento.fecha)} ({det(a.movimiento.descripcion)}), {a.veces.toLocaleString('es-AR')} veces lo que gastás en promedio por vez ({dinero(a.promedio, false, a.moneda)}).</p>
+              <p className="mt-0.5 text-[12.5px] text-tenue">Promedio de los 3 meses anteriores. Si lo reconocés, está todo bien.</p>
+              <div className="mt-2"><button type="button" disabled={!!ocupado} className={`${chico} border border-linea`} onClick={() => descartar(a, 'Entendido')}>Lo reconozco</button></div>
+            </>
+          )}
+        </div>
+      ))}
+      {avisos.length > 3 && (
+        <button type="button" onClick={() => setAbiertos(!abiertos)} className="mt-2 text-sm font-semibold text-positivo">{abiertos ? 'Ver menos' : `Ver los ${avisos.length}`}</button>
+      )}
+      {error && <p className="mt-2 text-sm text-alerta">{error}</p>}
+    </Tarjeta>
+  );
+}
+
+export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -68,6 +125,8 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
           <span aria-hidden>›</span>
         </button>
       )}
+
+      <Avisos avisos={panel.avisos} alCambiar={alCambiar} />
 
       <button type="button" onClick={() => irA('asistente')}
         className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left text-tenue">

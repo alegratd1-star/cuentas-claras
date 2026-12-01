@@ -130,7 +130,7 @@ export default function App() {
         )}
         {estado === 'lista' && (
           <>
-            {pantalla === 'inicio' && <Inicio hoy={hoy} version={version} irA={irA} />}
+            {pantalla === 'inicio' && <Inicio hoy={hoy} version={version} irA={irA} alCambiar={cambio} />}
             {pantalla === 'movimientos' && <Movimientos version={version} alCambiar={cambio} />}
             {pantalla === 'vencimientos' && <Vencimientos hoy={hoy} version={version} alCambiar={cambio} />}
             {pantalla === 'cuentas' && <Cuentas hoy={hoy} version={version} alAgregar={() => setHoja('cuenta')} alReiniciar={empezarDeCero} alCambiar={cambio} />}

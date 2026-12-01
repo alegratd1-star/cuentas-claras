@@ -48,7 +48,7 @@ export const MINIMO_APARICIONES = 3;
 const CUOTA = /cuota\s*(\d+)\s*(?:\/|de)\s*(\d+)/i;
 
 const dias = (a: FechaISO, b: FechaISO) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
-const mediana = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
+export const mediana = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
 const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Próximo vencimiento: mismo día del mes siguiente (mensual), +1 año (anual) o +7 días (semanal). */
@@ -62,7 +62,7 @@ function proxima(ultima: FechaISO, f: Frecuencia, hoy: FechaISO): FechaISO {
   return d;
 }
 
-function frecuenciaDe(intervalos: number[]): Frecuencia | null {
+export function frecuenciaDe(intervalos: number[]): Frecuencia | null {
   const m = mediana(intervalos);
   for (const f of ['semanal', 'mensual', 'anual'] as Frecuencia[]) {
     const t = TOLERANCIA[f];

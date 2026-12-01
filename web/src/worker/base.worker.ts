@@ -13,6 +13,7 @@ import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/co
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, proyeccionCierre, resumenMes, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
 import { deudaTotal } from '@/core/tarjetas';
 import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
+import { avisos, descartarAviso } from '@/core/avisos';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -154,7 +155,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
-  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo',
+  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -185,6 +186,7 @@ const acciones = {
       dolar: dolarHoy(b, p.hoy),
       presupuesto: estadoPresupuesto(b, mesDe(p.hoy)),
       metas: estadoMetas(b, p.hoy),
+      avisos: avisos(b, p.hoy),
     };
   },
   catalogo(b: BaseDatos) {
@@ -244,6 +246,10 @@ const acciones = {
   },
   anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
     anularOperacion(b, p.id, p.motivo ?? '');
+    return true;
+  },
+  descartarAviso(b: BaseDatos, p: { clave: string; hasta?: FechaISO | null }) {
+    descartarAviso(b, p.clave, p.hasta ?? null);
     return true;
   },
   restaurarOperacion(b: BaseDatos, p: { id: string }) {

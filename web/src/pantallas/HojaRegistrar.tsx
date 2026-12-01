@@ -91,6 +91,8 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'qr'>('manual');
   const [avisoQR, setAvisoQR] = useState('');
   const [refQR, setRefQR] = useState('');
+  /** Gasto cargado a mano que se parece a uno ya cargado: el aviso y la combinación importe|fecha|cuenta que ya se avisó. */
+  const [avisoDup, setAvisoDup] = useState<{ clave: string; texto: string } | null>(null);
   const cot = useCotizacion(fecha, true);
   const fotoQR = useRef<HTMLInputElement>(null);
   const [frase, setFrase] = useState('');
@@ -183,6 +185,20 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     if (pideCotizacion && !valorCot) { setError('Escribí la cotización del dólar, por ejemplo 1.200'); return; }
     setGuardando(true);
     try {
+      // H-05: antes de guardar un gasto a mano, se busca uno igual (mismo importe, ±3 días). El QR ya lo revisa al leerlo.
+      // Se avisa una vez; si se vuelve a tocar Guardar con los mismos datos, se guarda.
+      if (tipo === 'gasto' && origen !== 'qr') {
+        const claveDup = `${centavos}|${fecha}|${cta}`;
+        if (avisoDup?.clave !== claveDup) {
+          const dup = await pedir('posiblesDuplicados', { importe: centavos, fecha });
+          if (dup.length) {
+            const d = dup[0];
+            setAvisoDup({ clave: claveDup, texto: `Ya cargaste un gasto de ${dinero(centavos, false, monedaCta)} el ${d.fecha.slice(8)}/${d.fecha.slice(5, 7)} (“${d.descripcion || 'sin detalle'}”, ${d.cuenta}). Si es otro gasto, tocá Guardar de nuevo.` });
+            setGuardando(false);
+            return;
+          }
+        }
+      }
       if (tipo === 'gasto') {
         await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot, ...conRef });
         alGuardar(`Gasto guardado: ${dinero(centavos, false, monedaCta)}`);
@@ -268,7 +284,10 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
       </div>
 
       <MensajeError texto={error} />
-      <Botones guardando={guardando} alCancelar={alCerrar} />
+      {avisoDup && tipo === 'gasto' && avisoDup.clave === `${centavos}|${fecha}|${cta}` && (
+        <p className="mb-3 rounded-xl border border-atencion bg-atencion-suave px-3 py-2 text-sm text-atencion">🔁 {avisoDup.texto}</p>
+      )}
+      <Botones guardando={guardando} alCancelar={alCerrar} texto={avisoDup && tipo === 'gasto' && avisoDup.clave === `${centavos}|${fecha}|${cta}` ? 'Guardar igual' : 'Guardar'} />
     </Hoja>
   );
 }
