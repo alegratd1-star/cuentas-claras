@@ -3,6 +3,7 @@ import { armar, partes, sumarDias, type FechaISO } from './fechas';
 import { compromisosPendientes, disponibleReal, EN_PESOS, gastosPorCategoria, resumenTarjetas } from './panel';
 import { semaforo } from './monotributo';
 import { estadoPresupuesto } from './presupuesto';
+import { estadoMetas } from './metas';
 import { aPagarHasta } from './tarjetas';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
 
@@ -20,6 +21,7 @@ export const PREGUNTAS_SUGERIDAS = [
   '¿Cuánto gasté este mes?',
   '¿En qué gasto más?',
   '¿Cómo voy con el presupuesto?',
+  '¿Cuánto me falta para mis metas?',
   '¿Qué vence esta semana?',
   '¿Cuánto debo de tarjeta?',
   '¿Cómo voy con el monotributo?',
@@ -86,6 +88,16 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
     return { entendida: true, citas, respuesta: `${base} ${estado} Es una referencia: confirmalo con tu contador antes de recategorizarte.` };
   }
 
+  // Metas de ahorro
+  if (/\bmetas?\b|ahorr|juntar|objetivo/.test(t)) {
+    const metas = estadoMetas(db, hoy);
+    if (!metas.length) return { entendida: true, citas: [], respuesta: 'Todavía no tenés metas de ahorro. Creá una desde Inicio → Metas.' };
+    const fmt = (c: number, m: string) => (m === 'USD' ? `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : $(c));
+    const citas: Cita[] = metas.map((m) => ({ texto: `${m.icono ?? '🎯'} ${m.nombre}: ${m.porcentaje} % · juntaste ${fmt(m.acumulado, m.moneda)} de ${fmt(m.objetivo, m.moneda)}`, fecha: m.fechaObjetivo ?? undefined }));
+    const partes = metas.filter((m) => !m.completada).map((m) => `${m.nombre}: te faltan ${fmt(m.falta, m.moneda)}` + (m.aporteMensualNecesario ? ` (unos ${fmt(m.aporteMensualNecesario, m.moneda)} por mes para llegar a tiempo)` : ''));
+    return { entendida: true, citas, respuesta: partes.length ? partes.join('. ') + '.' : '¡Completaste todas tus metas!' };
+  }
+
   // Disponible real
   if (/(puedo gastar|disponible|me queda|cuanto tengo|alcanza|plata libre)/.test(t)) {
     const horizonte = sumarDias(hoy, 14);
@@ -94,6 +106,7 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
       ...d.saldos.map((s) => ({ texto: `Saldo de ${s.nombre}`, importe: s.saldo })),
       ...d.compromisos.map((c) => ({ texto: `Vence ${c.nombre}`, fecha: c.vence, importe: -c.importe })),
       ...d.tarjetas.map((r) => ({ texto: `Resumen ${r.nombre} (cerró el ${dm(r.cierre)})`, fecha: r.vence, importe: -r.importe })),
+      ...(d.apartadoMetas ? [{ texto: 'Apartado para metas de ahorro', importe: -d.apartadoMetas }] : []),
     ];
     return { entendida: true, citas, respuesta: `Tenés ${$(d.disponible)} disponibles de verdad: ${$(d.totalSaldos)} en tus cuentas menos ${$(d.totalAPagar)} que vence hasta el ${dm(horizonte)}.` };
   }

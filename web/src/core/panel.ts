@@ -2,6 +2,7 @@ import type { BaseDatos } from './db';
 import { armar, partes, type FechaISO } from './fechas';
 import type { Cuenta } from './libro';
 import { aPagarHasta, cuotasFuturas, deudaTotal, type ResumenAPagar } from './tarjetas';
+import { apartadoEnMetas } from './metas';
 
 /**
  * Importe de un asiento expresado en pesos: si es en dólares, se convierte con la cotización GUARDADA
@@ -47,12 +48,14 @@ export interface DisponibleReal {
   compromisos: Compromiso[];
   tarjetas: ResumenAPagar[];
   totalAPagar: number;
+  /** Plata apartada para metas de ahorro en pesos (se descuenta para no gastarla dos veces). */
+  apartadoMetas: number;
   disponible: number;
   /** Dólares, siempre aparte: nunca se mezclan con el disponible en pesos. */
-  dolares: { saldos: { id: string; nombre: string; saldo: number }[]; totalSaldos: number; compromisos: Compromiso[]; disponible: number };
+  dolares: { saldos: { id: string; nombre: string; saldo: number }[]; totalSaldos: number; compromisos: Compromiso[]; apartadoMetas: number; disponible: number };
 }
 
-/** Lo que queda de verdad: saldos líquidos menos todo lo que vence hasta el horizonte. */
+/** Lo que queda de verdad: saldos líquidos menos todo lo que vence hasta el horizonte y lo apartado para metas. */
 export function disponibleReal(db: BaseDatos, hoy: FechaISO, horizonte: FechaISO): DisponibleReal {
   const saldos = saldosPorCuenta(db, hoy)
     .filter((c) => c.tipo === 'activo' && c.moneda === 'ARS' && ['banco', 'billetera', 'efectivo'].includes(c.subtipo ?? ''))
@@ -69,9 +72,14 @@ export function disponibleReal(db: BaseDatos, hoy: FechaISO, horizonte: FechaISO
     .map(({ id, nombre, saldo }) => ({ id, nombre, saldo }));
   const compromisosUSD = pendientes.filter((c) => c.moneda === 'USD');
   const totalUSD = saldosUSD.reduce((s, c) => s + c.saldo, 0);
+  const apartado = apartadoEnMetas(db);
   return {
-    hoy, horizonte, saldos, totalSaldos, compromisos, tarjetas, totalAPagar, disponible: totalSaldos - totalAPagar,
-    dolares: { saldos: saldosUSD, totalSaldos: totalUSD, compromisos: compromisosUSD, disponible: totalUSD - compromisosUSD.reduce((s, c) => s + c.importe, 0) },
+    hoy, horizonte, saldos, totalSaldos, compromisos, tarjetas, totalAPagar, apartadoMetas: apartado.ARS,
+    disponible: totalSaldos - totalAPagar - apartado.ARS,
+    dolares: {
+      saldos: saldosUSD, totalSaldos: totalUSD, compromisos: compromisosUSD, apartadoMetas: apartado.USD,
+      disponible: totalUSD - compromisosUSD.reduce((s, c) => s + c.importe, 0) - apartado.USD,
+    },
   };
 }
 

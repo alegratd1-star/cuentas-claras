@@ -10,7 +10,7 @@ import { colorUso } from './Presupuesto';
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
-export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto') => void }) {
+export function Inicio({ hoy, version, irA }: { hoy: string; version: number; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -34,6 +34,7 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
           <dt>Saldos en tus cuentas</dt><dd className="text-right">{dinero(d.totalSaldos)}</dd>
           {d.compromisos.map((c) => (<Fila key={c.id} izq={`− ${c.nombre} (${diaMes(c.vence)})`} der={dinero(-c.importe)} />))}
           {d.tarjetas.map((t) => (<Fila key={t.tarjetaId} izq={`− Resumen ${t.nombre} (${diaMes(t.vence)})`} der={dinero(-t.importe)} />))}
+          {d.apartadoMetas > 0 && <Fila izq="− Apartado para metas" der={dinero(-d.apartadoMetas)} />}
           <dt className="font-bold text-tinta">Disponible real</dt><dd className="text-right font-bold text-tinta">{dinero(d.disponible)}</dd>
         </dl>
         {panel.proyeccion.diasRestantes > 0 && (
@@ -118,6 +119,20 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
             ))}
           </>
         )}
+      </Tarjeta>
+
+      <Tarjeta titulo="Metas" accion={<button type="button" onClick={() => irA('metas')} className="text-sm font-semibold text-positivo">{panel.metas.length ? 'Ver todas' : 'Crear'}</button>}>
+        {panel.metas.length === 0 ? (
+          <p className="text-sm text-tenue">Ponete un objetivo (vacaciones, un fondo de emergencia, algo en dólares) y seguí cuánto te falta.</p>
+        ) : panel.metas.slice(0, 3).map((m) => (
+          <div key={m.id} className="mt-1.5 first:mt-0">
+            <div className="flex items-baseline justify-between text-[13px]">
+              <span className="truncate font-semibold">{m.icono ?? '🎯'} {m.nombre}</span>
+              <span className="num text-tenue">{dinero(m.acumulado, false, m.moneda)} de {dinero(m.objetivo, false, m.moneda)}</span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-linea"><i className={`block h-full rounded-full ${m.completada ? 'bg-positivo' : 'bg-tinta'}`} style={{ width: `${m.porcentaje}%` }} /></div>
+          </div>
+        ))}
       </Tarjeta>
 
       <Tarjeta titulo="Monotributo" accion={<button type="button" onClick={() => irA('monotributo')} className="text-sm font-semibold text-positivo">Ver detalle</button>}>

@@ -1,6 +1,6 @@
 # Plan de implementación · Cinco funciones prioritarias
 
-Fecha: 30/11/2026 · Estado: **aprobado; en implementación** · Rama base: `etapa-1/spike-base-local`
+Fecha: 30/11/2026 · Estado: **implementado (01/12/2026)** · Rama base: `etapa-1/spike-base-local`
 
 ## Avance
 - **Paso 1 · Dólares y multimoneda — hecho (30/11/2026).**
@@ -37,7 +37,15 @@ Fecha: 30/11/2026 · Estado: **aprobado; en implementación** · Rama base: `eta
   - Pantalla con navegación por meses, barras por categoría (verde, amarillo o rojo), gastos sin presupuesto e historial de 6 meses.
   - Tarjeta en Inicio; el asistente responde "¿Cómo voy con el presupuesto?" con citas.
   - 8 pruebas nuevas; 102 en total.
-- Paso 5: pendiente.
+- **Paso 5 · Metas de ahorro — hecho (01/12/2026).**
+  - Metas en pesos o dólares con objetivo, fecha deseada opcional e ícono.
+  - Aportes y retiros (no se puede retirar más de lo juntado), avance y porcentaje; se marca lograda al llegar y se reabre si sube el objetivo.
+  - Proyección: aporte mensual necesario según la fecha y fecha probable según el ritmo de los últimos 3 meses.
+  - Lo apartado se descuenta del disponible real como línea propia; en dólares, de los dólares. Archivar libera lo apartado y conserva el historial.
+  - Pantalla de metas, tarjeta en Inicio y pregunta del asistente con citas.
+  - 8 pruebas nuevas; 110 en total.
+
+**Las cinco funciones están implementadas.** Pendiente: probarlas en el celular con datos reales.
 
 Las cinco funcionan en el teléfono, sin servidor, sin servicios pagos y sin IA externa: todo se resuelve con reglas y cálculos locales sobre la base SQLite del dispositivo.
 

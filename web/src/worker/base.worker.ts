@@ -15,6 +15,7 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { aportar, archivarMeta, crearMeta, editarMeta, estadoMetas } from '@/core/metas';
 import { estadoPresupuesto, guardarPresupuesto, historialPresupuesto, mesDe, quitarPresupuesto } from '@/core/presupuesto';
 import { confirmarRecurrente, descartarRecurrente, detectarRecurrentes } from '@/core/recurrentes';
 import { anterioresQueCoinciden, aplicarReglaAAnteriores, borrarRegla, categorizar, editarRegla, guardarRegla, listarReglas, proponerRegla } from '@/core/reglas';
@@ -151,7 +152,7 @@ const MUTANTES = new Set([
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
-  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto',
+  'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -181,6 +182,7 @@ const acciones = {
       porRevisar: paraRevisar(b).length,
       dolar: dolarHoy(b, p.hoy),
       presupuesto: estadoPresupuesto(b, mesDe(p.hoy)),
+      metas: estadoMetas(b, p.hoy),
     };
   },
   catalogo(b: BaseDatos) {
@@ -334,6 +336,24 @@ const acciones = {
   },
   quitarPresupuesto(b: BaseDatos, p: { categoriaId: string; mes: string }) {
     quitarPresupuesto(b, p.categoriaId, p.mes);
+    return true;
+  },
+  metas(b: BaseDatos, p: { hoy: FechaISO; archivadas?: boolean }) {
+    return estadoMetas(b, p.hoy, p.archivadas);
+  },
+  crearMeta(b: BaseDatos, p: Parameters<typeof crearMeta>[1]) {
+    return crearMeta(b, p);
+  },
+  editarMeta(b: BaseDatos, p: { id: string; nombre?: string; objetivo?: number; fechaObjetivo?: FechaISO | null }) {
+    editarMeta(b, p.id, p);
+    return true;
+  },
+  archivarMeta(b: BaseDatos, p: { id: string; archivar: boolean }) {
+    archivarMeta(b, p.id, p.archivar);
+    return true;
+  },
+  aportar(b: BaseDatos, p: { metaId: string; fecha: FechaISO; importe: number; nota?: string }) {
+    aportar(b, p.metaId, p);
     return true;
   },
   paraRevisar(b: BaseDatos) {
