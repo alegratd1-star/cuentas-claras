@@ -19,9 +19,10 @@ import { Metas } from '@/pantallas/Metas';
 import { Calendario } from '@/pantallas/Calendario';
 import { Proyeccion } from '@/pantallas/Proyeccion';
 import { Deudas } from '@/pantallas/Deudas';
+import { Patrimonio } from '@/pantallas/Patrimonio';
 
-type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen' | 'importar' | 'reglas' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas';
-const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes', importar: 'Importar movimientos', reglas: 'Reglas de categorías', presupuesto: 'Presupuesto', metas: 'Metas de ahorro', calendario: 'Calendario', proyeccion: 'Proyección del saldo', deudas: 'Plan para salir de deudas' };
+type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen' | 'importar' | 'reglas' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas' | 'patrimonio';
+const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes', importar: 'Importar movimientos', reglas: 'Reglas de categorías', presupuesto: 'Presupuesto', metas: 'Metas de ahorro', calendario: 'Calendario', proyeccion: 'Proyección del saldo', deudas: 'Plan para salir de deudas', patrimonio: 'Patrimonio' };
 const NAV: { p: Pantalla; icono: string; texto: string }[] = [
   { p: 'inicio', icono: '🏠', texto: 'Inicio' },
   { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
@@ -147,6 +148,7 @@ export default function App() {
             {pantalla === 'calendario' && <Calendario hoy={hoy} version={version} irA={irA} />}
             {pantalla === 'proyeccion' && <Proyeccion hoy={hoy} version={version} alCambiar={cambio} />}
             {pantalla === 'deudas' && <Deudas hoy={hoy} version={version} alCambiar={cambio} />}
+            {pantalla === 'patrimonio' && <Patrimonio hoy={hoy} version={version} alCambiar={cambio} />}
           </>
         )}
         <p className="mt-6 px-2 text-center text-[11px] text-tenue print:hidden">Cuentas Claras te ayuda a ordenar tus números. No es asesoramiento contable ni reemplaza a un contador matriculado.</p>

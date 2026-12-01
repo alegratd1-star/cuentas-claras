@@ -18,6 +18,7 @@ import { calendarioDelMes } from '@/core/calendario';
 import { guardarUmbralSaldoBajo, proyeccionDiaria } from '@/core/proyeccion';
 import { CLAVE_INFLACION, guardarSupuesto, simularCuotas, supuestoVigente } from '@/core/conviene';
 import { guardarCondiciones, planDeudas } from '@/core/deudas';
+import { crearActivo, darDeBajaActivo, evolucionPatrimonio, listarActivos, patrimonioAl, valuarActivo } from '@/core/patrimonio';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -166,7 +167,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
-  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo', 'guardarInflacion', 'guardarCondiciones',
+  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo', 'guardarInflacion', 'guardarCondiciones', 'crearActivo', 'valuarActivo', 'darDeBajaActivo',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -259,6 +260,20 @@ const acciones = {
   },
   anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
     anularOperacion(b, p.id, p.motivo ?? '');
+    return true;
+  },
+  patrimonio(b: BaseDatos, p: { hoy: FechaISO }) {
+    return { actual: patrimonioAl(b, p.hoy), evolucion: evolucionPatrimonio(b, p.hoy, 12), activos: listarActivos(b, p.hoy) };
+  },
+  crearActivo(b: BaseDatos, p: Parameters<typeof crearActivo>[1]) {
+    return crearActivo(b, p);
+  },
+  valuarActivo(b: BaseDatos, p: { id: string; fecha: FechaISO; valor: number }) {
+    valuarActivo(b, p.id, p.fecha, p.valor);
+    return true;
+  },
+  darDeBajaActivo(b: BaseDatos, p: { id: string; fecha: FechaISO }) {
+    darDeBajaActivo(b, p.id, p.fecha);
     return true;
   },
   planDeudas(b: BaseDatos, p: { hoy: FechaISO; presupuesto: number; estrategia: 'avalancha' | 'bola' }) {

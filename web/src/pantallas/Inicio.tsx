@@ -67,7 +67,7 @@ function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: str
   );
 }
 
-export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas') => void }) {
+export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas' | 'patrimonio') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -146,6 +146,14 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
         className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left text-tenue">
         <span className="text-lg">💬</span><span className="flex-1">Preguntale a tus números…</span><span aria-hidden>›</span>
       </button>
+
+      <nav aria-label="Atajos" className="mb-3 grid grid-cols-3 gap-2">
+        {([['calendario', '🗓️', 'Calendario'], ['patrimonio', '🏠', 'Patrimonio'], ['deudas', '📉', 'Deudas']] as const).map(([p, i, t]) => (
+          <button key={p} type="button" onClick={() => irA(p)} className="flex min-h-14 flex-col items-center justify-center rounded-[18px] border border-linea bg-superficie text-[13px] font-semibold">
+            <span className="text-lg" aria-hidden>{i}</span>{t}
+          </button>
+        ))}
+      </nav>
 
       <Tarjeta titulo="Próximos vencimientos" accion={<span className="flex gap-3"><button type="button" onClick={() => irA('calendario')} className="text-sm font-semibold text-positivo">🗓️ Calendario</button><button type="button" onClick={() => irA('vencimientos')} className="text-sm font-semibold text-positivo">Ver todos</button></span>}>
         {vencimientos.length === 0 && <p className="text-sm text-tenue">No tenés vencimientos cargados.</p>}

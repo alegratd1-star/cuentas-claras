@@ -59,6 +59,13 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
         </Tarjeta>
       )}
 
+      <button type="button" onClick={() => { location.hash = 'patrimonio'; }}
+        className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left">
+        <span className="text-lg">🏠</span>
+        <span className="flex-1"><span className="block font-semibold">Bienes y patrimonio</span><span className="block text-[12.5px] text-tenue">Casa, auto, inversiones: fuera del disponible</span></span>
+        <span aria-hidden className="text-tenue">›</span>
+      </button>
+
       {datos.archivadas.length > 0 && (
         <Tarjeta titulo="Archivadas">
           {datos.archivadas.map((c) => (
