@@ -1,6 +1,6 @@
 import type { BaseDatos } from './db';
 import { armar, esFechaISO, sumarDias, type FechaISO } from './fechas';
-import { obtenerCuenta, registrarOperacion, ErrorContable } from './libro';
+import { obtenerCuenta, registrarOperacion, ErrorContable, type TipoCotizacion } from './libro';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
 
 /*
@@ -207,19 +207,22 @@ export interface FilaAImportar { fecha: FechaISO; descripcion: string; importe: 
  * ("Otros ingresos"). Todo queda con origen "importación" y pasa por la bandeja de revisión.
  * Si algo falla, no se graba ninguna fila.
  */
-export function importarFilas(db: BaseDatos, cuentaId: string, filas: FilaAImportar[]): number {
+export function importarFilas(db: BaseDatos, cuentaId: string, filas: FilaAImportar[], cotizacion?: { valor: number; tipo: TipoCotizacion }): number {
   const cuenta = obtenerCuenta(db, cuentaId);
+  // En una cuenta en dólares, gastos e ingresos guardan la cotización elegida (para verlos en pesos sin recalcular).
+  if (cuenta.moneda === 'USD' && !cotizacion) throw new ErrorContable('Es una cuenta en dólares: elegí la cotización para importar');
+  const cot = cuenta.moneda === 'USD' ? { cotizacion: cotizacion!.valor, tipoCotizacion: cotizacion!.tipo } : {};
   db.transaccion(() => {
     for (const f of filas) {
       if (!esFechaISO(f.fecha) || !Number.isInteger(f.importe) || f.importe === 0) throw new ErrorContable(`Fila inválida: ${f.descripcion}`);
       const monto = Math.abs(f.importe);
       if (f.importe < 0) {
         const cat = f.categoriaId && obtenerCuenta(db, f.categoriaId).tipo === 'gasto' ? f.categoriaId : 'cat-otros-gastos';
-        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'gasto', origen: 'importacion',
+        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'gasto', origen: 'importacion', ...cot,
           asientos: [{ cuentaId: cat, importe: monto }, { cuentaId: cuenta.id, importe: -monto }] });
       } else {
         if (cuenta.subtipo === 'tarjeta') throw new ErrorContable('Los pagos de tarjeta se cargan desde Registrar → Entre cuentas');
-        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'ingreso', origen: 'importacion',
+        registrarOperacion(db, { fecha: f.fecha, descripcion: f.descripcion, tipo: 'ingreso', origen: 'importacion', ...cot,
           asientos: [{ cuentaId: cuenta.id, importe: monto }, { cuentaId: 'cat-otros-ingresos', importe: -monto }] });
       }
     }

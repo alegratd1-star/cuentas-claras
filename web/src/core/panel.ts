@@ -3,6 +3,12 @@ import { armar, partes, type FechaISO } from './fechas';
 import type { Cuenta } from './libro';
 import { aPagarHasta, cuotasFuturas, deudaTotal, type ResumenAPagar } from './tarjetas';
 
+/**
+ * Importe de un asiento expresado en pesos: si es en dólares, se convierte con la cotización GUARDADA
+ * en su operación (nunca con una cotización posterior). Requiere los alias a (asientos) y o (operaciones).
+ */
+export const EN_PESOS = "(CASE a.moneda WHEN 'USD' THEN CAST(ROUND(a.importe * COALESCE(o.cotizacion, 0) / 100.0) AS INTEGER) ELSE a.importe END)";
+
 /*
  * Consultas del panel. Todas son determinísticas y devuelven, además del número,
  * los elementos que lo componen: así cada cifra de la interfaz puede mostrar de dónde sale.
@@ -24,11 +30,11 @@ export function saldosPorCuenta(db: BaseDatos, hasta?: FechaISO): SaldoCuenta[] 
   return filas.map(({ suma, ...c }) => ({ ...c, saldo: c.tipo === 'pasivo' ? -(suma ?? 0) : (suma ?? 0) }));
 }
 
-export interface Compromiso { id: string; nombre: string; importe: number; vence: FechaISO; icono: string | null; recurrencia: string | null }
+export interface Compromiso { id: string; nombre: string; importe: number; vence: FechaISO; icono: string | null; recurrencia: string | null; moneda: 'ARS' | 'USD' }
 
 export function compromisosPendientes(db: BaseDatos, hasta?: FechaISO): Compromiso[] {
   return db.todas<Compromiso>(
-    `SELECT id, nombre, importe, vence, icono, recurrencia FROM compromisos
+    `SELECT id, nombre, importe, vence, icono, recurrencia, moneda FROM compromisos
       WHERE estado = 'pendiente' ${hasta ? 'AND vence <= ?' : ''} ORDER BY vence`, hasta ? [hasta] : []);
 }
 
@@ -42,6 +48,8 @@ export interface DisponibleReal {
   tarjetas: ResumenAPagar[];
   totalAPagar: number;
   disponible: number;
+  /** Dólares, siempre aparte: nunca se mezclan con el disponible en pesos. */
+  dolares: { saldos: { id: string; nombre: string; saldo: number }[]; totalSaldos: number; compromisos: Compromiso[]; disponible: number };
 }
 
 /** Lo que queda de verdad: saldos líquidos menos todo lo que vence hasta el horizonte. */
@@ -49,20 +57,29 @@ export function disponibleReal(db: BaseDatos, hoy: FechaISO, horizonte: FechaISO
   const saldos = saldosPorCuenta(db, hoy)
     .filter((c) => c.tipo === 'activo' && c.moneda === 'ARS' && ['banco', 'billetera', 'efectivo'].includes(c.subtipo ?? ''))
     .map(({ id, nombre, saldo }) => ({ id, nombre, saldo }));
-  const compromisos = compromisosPendientes(db, horizonte);
+  const pendientes = compromisosPendientes(db, horizonte);
+  const compromisos = pendientes.filter((c) => c.moneda === 'ARS');
   const tarjetas = db.todas<{ id: string }>("SELECT id FROM cuentas WHERE subtipo = 'tarjeta' AND archivada = 0 AND moneda = 'ARS'")
     .map((t) => aPagarHasta(db, t.id, hoy, horizonte))
     .filter((r): r is ResumenAPagar => r !== null);
   const totalSaldos = saldos.reduce((s, c) => s + c.saldo, 0);
   const totalAPagar = compromisos.reduce((s, c) => s + c.importe, 0) + tarjetas.reduce((s, t) => s + t.importe, 0);
-  return { hoy, horizonte, saldos, totalSaldos, compromisos, tarjetas, totalAPagar, disponible: totalSaldos - totalAPagar };
+  const saldosUSD = saldosPorCuenta(db, hoy)
+    .filter((c) => c.tipo === 'activo' && c.moneda === 'USD' && ['banco', 'billetera', 'efectivo'].includes(c.subtipo ?? ''))
+    .map(({ id, nombre, saldo }) => ({ id, nombre, saldo }));
+  const compromisosUSD = pendientes.filter((c) => c.moneda === 'USD');
+  const totalUSD = saldosUSD.reduce((s, c) => s + c.saldo, 0);
+  return {
+    hoy, horizonte, saldos, totalSaldos, compromisos, tarjetas, totalAPagar, disponible: totalSaldos - totalAPagar,
+    dolares: { saldos: saldosUSD, totalSaldos: totalUSD, compromisos: compromisosUSD, disponible: totalUSD - compromisosUSD.reduce((s, c) => s + c.importe, 0) },
+  };
 }
 
 export interface GastoCategoria { id: string; nombre: string; icono: string | null; total: number; movimientos: number }
 
 export function gastosPorCategoria(db: BaseDatos, desde: FechaISO, hasta: FechaISO): GastoCategoria[] {
   return db.todas<GastoCategoria>(
-    `SELECT c.id, c.nombre, c.icono, SUM(a.importe) AS total, COUNT(*) AS movimientos
+    `SELECT c.id, c.nombre, c.icono, SUM(${EN_PESOS}) AS total, COUNT(*) AS movimientos
        FROM asientos a JOIN operaciones o ON o.id = a.operacion_id JOIN cuentas c ON c.id = a.cuenta_id
       WHERE c.tipo = 'gasto' AND o.fecha BETWEEN ? AND ?
       GROUP BY c.id ORDER BY total DESC`, [desde, hasta]);
@@ -71,6 +88,10 @@ export function gastosPorCategoria(db: BaseDatos, desde: FechaISO, hasta: FechaI
 export interface Movimiento {
   id: string; fecha: FechaISO; descripcion: string; tipo: string;
   importe: number; categoria: string | null; categoriaIcono: string | null; cuenta: string | null; cuotas: string | null;
+  /** Moneda del importe mostrado (el original, sin convertir). */
+  moneda: 'ARS' | 'USD';
+  /** Cotización guardada en la operación (centavos de peso por USD), si tiene. */
+  cotizacion: number | null;
 }
 
 /** Lista de movimientos para la pantalla, con el importe visto desde el bolsillo del usuario. */
@@ -78,11 +99,18 @@ export function movimientos(db: BaseDatos, limite = 50): Movimiento[] {
   return db.todas<Movimiento>(
     `SELECT o.id, o.fecha, o.descripcion, o.tipo,
             CASE
+              WHEN o.tipo = 'cambio' THEN (SELECT a.importe FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'activo' AND a.moneda = 'USD')
               WHEN o.tipo IN ('transferencia','pago_tarjeta') THEN -(SELECT MAX(importe) FROM asientos WHERE operacion_id = o.id)
               WHEN o.tipo = 'ajuste' THEN (SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo'))
               WHEN o.tipo = 'ingreso' THEN (SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'activo')
               ELSE -(SELECT SUM(a.importe) FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'gasto')
             END AS importe,
+            CASE
+              WHEN o.tipo IN ('cambio') THEN 'USD'
+              WHEN o.tipo IN ('gasto','compra_cuotas') THEN (SELECT a.moneda FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo = 'gasto' LIMIT 1)
+              ELSE (SELECT a.moneda FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('activo','pasivo') LIMIT 1)
+            END AS moneda,
+            o.cotizacion AS cotizacion,
             (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoria,
             (SELECT c.icono FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id WHERE a.operacion_id = o.id AND c.tipo IN ('gasto','ingreso') LIMIT 1) AS categoriaIcono,
             (SELECT group_concat(c.nombre, ' → ') FROM (SELECT c.nombre FROM asientos a JOIN cuentas c ON c.id = a.cuenta_id
@@ -112,7 +140,7 @@ export function proyeccionCierre(db: BaseDatos, hoy: FechaISO): Proyeccion {
   const d = disponibleReal(db, hoy, finDeMes);
   const gastado = db.una<{ s: number | null }>(
     `SELECT SUM(-a.importe) AS s FROM operaciones o JOIN asientos a ON a.operacion_id = o.id JOIN cuentas c ON c.id = a.cuenta_id
-      WHERE o.tipo = 'gasto' AND o.origen <> 'compromiso' AND c.tipo = 'activo' AND o.fecha BETWEEN ? AND ?`,
+      WHERE o.tipo = 'gasto' AND o.origen <> 'compromiso' AND c.tipo = 'activo' AND a.moneda = 'ARS' AND o.fecha BETWEEN ? AND ?`,
     [armar(anio, mes, 1), hoy])?.s ?? 0;
   const gastoDiario = Math.round(gastado / dia);
   const diasRestantes = partes(finDeMes).dia - dia;
@@ -133,7 +161,7 @@ export interface ResumenMes {
 /** Datos del resumen mensual para imprimir o guardar como PDF. */
 export function resumenMes(db: BaseDatos, desde: FechaISO, hasta: FechaISO): ResumenMes {
   const ingresos = db.todas<{ id: string; nombre: string; icono: string | null; total: number }>(
-    `SELECT c.id, c.nombre, c.icono, -SUM(a.importe) AS total
+    `SELECT c.id, c.nombre, c.icono, -SUM(${EN_PESOS}) AS total
        FROM asientos a JOIN operaciones o ON o.id = a.operacion_id JOIN cuentas c ON c.id = a.cuenta_id
       WHERE c.tipo = 'ingreso' AND o.fecha BETWEEN ? AND ? GROUP BY c.id ORDER BY total DESC`, [desde, hasta]);
   const gastos = gastosPorCategoria(db, desde, hasta);

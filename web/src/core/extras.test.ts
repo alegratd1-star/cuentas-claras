@@ -61,8 +61,8 @@ describe('exportar', () => {
     cargarEjemplo(db);
     const csv = movimientosCSV(db, '2026-11-01', '2026-11-30');
     const lineas = csv.trim().split('\r\n');
-    expect(lineas[0]).toBe('Fecha;Tipo;Detalle;Categoría;Cuenta;Importe;Cuotas');
-    expect(lineas).toContain('12/11/2026;Gasto;Coto;Súper y almacén;Visa Galicia;-48320,00;');
+    expect(lineas[0]).toBe('Fecha;Tipo;Detalle;Categoría;Cuenta;Importe;Cuotas;Moneda;Cotización');
+    expect(lineas).toContain('12/11/2026;Gasto;Coto;Súper y almacén;Visa Galicia;-48320,00;;ARS;');
     expect(lineas.some((l) => l.startsWith('05/11/2026;Pago de tarjeta;') && l.includes(';150000,00;'))).toBe(true);
   });
 });

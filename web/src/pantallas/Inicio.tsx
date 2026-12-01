@@ -43,6 +43,21 @@ export function Inicio({ hoy, version, irA }: { hoy: string; version: number; ir
         )}
       </Tarjeta>
 
+      {panel.disponible.dolares.saldos.length > 0 && (
+        <Tarjeta titulo="Tus dólares">
+          <div className="flex items-baseline justify-between">
+            <p className="num font-serif text-[28px] font-semibold text-tinta">{dinero(panel.disponible.dolares.totalSaldos, false, 'USD')}</p>
+            {panel.dolar.equivalente !== null && <p className="num text-sm text-tenue">≈ {dinero(panel.dolar.equivalente)}</p>}
+          </div>
+          <p className="text-[12.5px] text-tenue">
+            {panel.dolar.cotizacion ? `Equivalente informativo con el dólar ${panel.dolar.nombre} del ${diaMes(panel.dolar.cotizacion.fecha)}: no se suma a tu disponible en pesos.` : 'Cargá una cotización en Cuentas → Dólar y cotizaciones para ver el equivalente en pesos.'}
+          </p>
+          {panel.disponible.dolares.compromisos.length > 0 && (
+            <p className="mt-1 text-[12.5px] text-tenue">Vencen en dólares {dinero(panel.disponible.dolares.totalSaldos - panel.disponible.dolares.disponible, false, 'USD')}; te quedan {dinero(panel.disponible.dolares.disponible, false, 'USD')}.</p>
+          )}
+        </Tarjeta>
+      )}
+
       {panel.porRevisar > 0 && (
         <button type="button" onClick={() => irA('movimientos')}
           className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-atencion bg-atencion-suave px-4 py-3 text-left text-atencion">

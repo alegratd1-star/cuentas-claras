@@ -1,5 +1,6 @@
 import type { BaseDatos } from './db';
 import { armar, partes, sumarDias, type FechaISO } from './fechas';
+import { EN_PESOS } from './panel';
 
 /*
  * Semáforo de Monotributo: compara lo cobrado en los últimos 12 meses con el tope de tu categoría.
@@ -78,7 +79,7 @@ export function semaforo(db: BaseDatos, hoy: FechaISO): Semaforo {
   const desde = sumarDias(armar(anio - 1, mes, dia), 1);
   const marcas = CATEGORIAS_FACTURACION.map(() => '?').join(',');
   const operaciones = db.todas<{ id: string; fecha: string; descripcion: string; importe: number }>(
-    `SELECT o.id, o.fecha, o.descripcion, -SUM(a.importe) AS importe
+    `SELECT o.id, o.fecha, o.descripcion, -SUM(${EN_PESOS}) AS importe
        FROM operaciones o JOIN asientos a ON a.operacion_id = o.id
       WHERE a.cuenta_id IN (${marcas}) AND o.fecha BETWEEN ? AND ?
       GROUP BY o.id ORDER BY o.fecha DESC`, [...CATEGORIAS_FACTURACION, desde, hoy]);

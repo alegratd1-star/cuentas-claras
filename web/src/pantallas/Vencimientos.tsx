@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { pedir } from '@/lib/base';
 import { aCentavos, diaMes, dinero, diasHasta } from '@/lib/formato';
 import type { CompromisoPendiente } from '@/worker/base.worker';
+import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
 import { BOTON, BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta, textoVence, tonoVence, useCatalogo } from '@/ui/comunes';
 
 /** Vencimientos a pagar (alquiler, servicios, monotributo…): cargar, pagar y quitar. */
@@ -15,7 +16,8 @@ export function Vencimientos({ hoy, version, alCambiar }: { hoy: string; version
   useEffect(() => { cargar(); }, [cargar, version]);
 
   if (!lista) return <Cargando />;
-  const total = lista.reduce((s, c) => s + c.importe, 0);
+  // Un total por moneda.
+  const totales = (['ARS', 'USD'] as const).map((m) => ({ m, t: lista.filter((c) => c.moneda === m).reduce((s, c) => s + c.importe, 0) })).filter((x) => x.t > 0);
 
   async function quitar(c: CompromisoPendiente) {
     if (!window.confirm(`¿Quitar "${c.nombre}" del ${diaMes(c.vence)}? No se registra ningún pago.`)) return;
@@ -44,7 +46,7 @@ export function Vencimientos({ hoy, version, alCambiar }: { hoy: string; version
                       <p className="text-[12.5px] text-tenue">{diaMes(c.vence)} · {c.recurrencia ? 'Todos los meses' : 'Única vez'}</p>
                     </div>
                     <div className="text-right">
-                      <p className="num font-semibold">{dinero(c.importe)}</p>
+                      <p className="num font-semibold">{dinero(c.importe, false, c.moneda)}</p>
                       <span className={`inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${tonoVence(dias)}`}>{textoVence(dias)}</span>
                     </div>
                   </div>
@@ -55,7 +57,7 @@ export function Vencimientos({ hoy, version, alCambiar }: { hoy: string; version
                 </div>
               );
             })}
-            <p className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold"><span>Total pendiente</span><span>{dinero(total)}</span></p>
+            {totales.map(({ m, t }) => <p key={m} className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold"><span>Total pendiente{totales.length > 1 ? (m === 'USD' ? ' en dólares' : ' en pesos') : ''}</span><span>{dinero(t, false, m)}</span></p>)}
           </>
         )}
       </Tarjeta>
@@ -75,9 +77,10 @@ function HojaCompromiso({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar: (
   const [categoriaId, setCategoriaId] = useState('cat-servicios');
   const [cuentaId, setCuentaId] = useState('');
   const [mensual, setMensual] = useState(true);
+  const [moneda, setMoneda] = useState<'ARS' | 'USD'>('ARS');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const cuentas = catalogo?.liquidas ?? [];
+  const cuentas = (catalogo?.liquidas ?? []).filter((c) => (c.moneda ?? 'ARS') === moneda);
   const cta = cuentas.some((c) => c.id === cuentaId) ? cuentaId : cuentas[0]?.id ?? '';
 
   async function guardar() {
@@ -88,7 +91,7 @@ function HojaCompromiso({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar: (
     setGuardando(true);
     try {
       const icono = catalogo?.categoriasGasto.find((c) => c.id === categoriaId)?.icono ?? null;
-      await pedir('crearCompromiso', { nombre, importe: centavos, vence, categoriaId, cuentaPagoId: cta || null, recurrencia: mensual ? 'mensual' : null, icono });
+      await pedir('crearCompromiso', { nombre, importe: centavos, vence, categoriaId, cuentaPagoId: cta || null, recurrencia: mensual ? 'mensual' : null, icono, moneda });
       alGuardar(`Vencimiento agregado: ${nombre.trim()}`);
     } catch (err) {
       setError((err as Error).message);
@@ -111,6 +114,12 @@ function HojaCompromiso({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar: (
       </div>
       {catalogo && <Selector etiqueta="Categoría" valor={categoriaId} opciones={catalogo.categoriasGasto} alCambiar={setCategoriaId} />}
       {cuentas.length > 0 && <Selector etiqueta="Lo pagás normalmente desde" valor={cta} opciones={cuentas} alCambiar={setCuentaId} />}
+      <div role="radiogroup" aria-label="Moneda del vencimiento" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-suave p-1 text-sm">
+        {([['ARS', '$ Pesos'], ['USD', 'US$ Dólares']] as const).map(([m, t]) => (
+          <button key={m} type="button" role="radio" aria-checked={moneda === m} onClick={() => setMoneda(m)}
+            className={`min-h-10 rounded-lg font-semibold ${moneda === m ? 'bg-superficie text-tinta shadow-sm' : 'text-tenue'}`}>{t}</button>
+        ))}
+      </div>
       <label className="mb-4 flex min-h-11 items-center gap-3 text-sm">
         <input type="checkbox" className="size-5 accent-[var(--color-tinta)]" checked={mensual} onChange={(e) => setMensual(e.target.checked)} />
         Se repite todos los meses
@@ -128,20 +137,23 @@ function HojaPagar({ hoy, compromiso, alCerrar, alGuardar }: { hoy: string; comp
   const [cuentaId, setCuentaId] = useState(compromiso.cuenta_pago_id ?? '');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
-  const cuentas = catalogo?.medios ?? [];
+  // Un vencimiento en dólares se paga desde una cuenta en dólares (y guarda la cotización).
+  const cuentas = (catalogo?.medios ?? []).filter((c) => (c.moneda ?? 'ARS') === compromiso.moneda);
+  const cot = useCotizacion(fecha, compromiso.moneda === 'USD');
   const cta = cuentas.some((c) => c.id === cuentaId) ? cuentaId : cuentas[0]?.id ?? '';
 
   async function guardar() {
     setError('');
     const centavos = aCentavos(importe);
     if (!centavos) { setError('Escribí un importe válido'); return; }
-    if (!cta) { setError('Primero cargá una cuenta en Cuentas'); return; }
+    if (!cta) { setError(compromiso.moneda === 'USD' ? 'Necesitás una cuenta en dólares para pagarlo' : 'Primero cargá una cuenta en Cuentas'); return; }
+    if (compromiso.moneda === 'USD' && !cot.valor()) { setError('Escribí la cotización del dólar'); return; }
     // Pagar algo que vence dentro de mucho suele ser un error (por ejemplo, el del mes que viene recién creado).
     const dias = diasHasta(fecha, compromiso.vence);
     if (dias > 20 && !window.confirm(`Este vencimiento es del ${diaMes(compromiso.vence)}, dentro de ${dias} días. ¿Lo estás pagando por adelantado?`)) return;
     setGuardando(true);
     try {
-      await pedir('pagarCompromiso', { id: compromiso.id, fecha, cuentaId: cta, importe: centavos });
+      await pedir('pagarCompromiso', { id: compromiso.id, fecha, cuentaId: cta, importe: centavos, ...(compromiso.moneda === 'USD' ? { cotizacion: cot.valor(), tipoCotizacion: cot.tipo } : {}) });
       alGuardar(`${compromiso.nombre} pagado${compromiso.recurrencia ? ' · ya quedó el del mes que viene' : ''}`);
     } catch (err) {
       setError((err as Error).message);
@@ -160,6 +172,7 @@ function HojaPagar({ hoy, compromiso, alCerrar, alGuardar }: { hoy: string; comp
         </label>
       </div>
       <Selector etiqueta="Desde" valor={cta} opciones={cuentas} alCambiar={setCuentaId} />
+      {compromiso.moneda === 'USD' && <CampoCotizacion c={cot} />}
       <p className="mb-3 text-xs text-tenue">Se registra como gasto{compromiso.recurrencia ? ' y se agenda el vencimiento del mes siguiente' : ''}.</p>
       <MensajeError texto={error} />
       <Botones guardando={guardando} texto="Registrar pago" alCancelar={alCerrar} />

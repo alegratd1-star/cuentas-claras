@@ -4,6 +4,7 @@ import { pedir } from '@/lib/base';
 import { aCentavos, dinero } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta } from '@/ui/comunes';
+import { HojaCotizaciones } from './HojaCotizaciones';
 
 type Datos = ReturnType<Acciones['cuentas']>;
 type Cuenta = Datos['activas'][number];
@@ -17,6 +18,7 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   const [datos, setDatos] = useState<Datos>();
   const [editando, setEditando] = useState<Cuenta>();
   const [cuotas, setCuotas] = useState(false);
+  const [dolar, setDolar] = useState(false);
   const cargar = useCallback(() => pedir('cuentas', { hoy }).then(setDatos), [hoy]);
   useEffect(() => { cargar(); }, [cargar, version]);
 
@@ -31,12 +33,14 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
     <>
       <Tarjeta titulo="Cuentas y billeteras" accion={agregar}>
         {liquidas.length === 0 && <p className="text-sm text-tenue">Todavía no cargaste cuentas.</p>}
-        {liquidas.map((c) => <FilaCuenta key={c.id} c={c} detalle={SUBTIPO[c.subtipo ?? ''] ?? ''} alTocar={() => setEditando(c)} />)}
-        {liquidas.length > 0 && (
-          <p className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold">
-            <span>Total</span><span>{dinero(liquidas.reduce((s, c) => s + c.saldo, 0))}</span>
+        {liquidas.map((c) => <FilaCuenta key={c.id} c={c} detalle={(SUBTIPO[c.subtipo ?? ''] ?? '') + (c.moneda === 'USD' ? ' · en dólares' : '')} alTocar={() => setEditando(c)} />)}
+        {/* Un total por moneda: pesos y dólares nunca se suman entre sí. */}
+        {(['ARS', 'USD'] as const).filter((m) => liquidas.some((c) => c.moneda === m)).map((m) => (
+          <p key={m} className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold">
+            <span>Total en {m === 'USD' ? 'dólares' : 'pesos'}</span><span>{dinero(liquidas.filter((c) => c.moneda === m).reduce((s, c) => s + c.saldo, 0), false, m)}</span>
           </p>
-        )}
+        ))}
+        <button type="button" onClick={() => setDolar(true)} className={`${BOTON_2} mt-3 w-full text-sm`}>💵 Dólar y cotizaciones</button>
       </Tarjeta>
 
       <Tarjeta titulo="Tarjetas · deuda total" accion={agregar}>
@@ -72,6 +76,7 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
       <TusDatos hoy={hoy} alCambiar={alCambiar} alReiniciar={alReiniciar} />
 
       {editando && <HojaEditar cuenta={editando} alCerrar={() => setEditando(undefined)} alGuardar={listo} />}
+      {dolar && <HojaCotizaciones hoy={hoy} alCerrar={() => setDolar(false)} alCambiar={alCambiar} />}
       {cuotas && <HojaCuotasEnCurso hoy={hoy} tarjetas={tarjetas} alCerrar={() => setCuotas(false)} alGuardar={listo} />}
     </>
   );
@@ -82,7 +87,7 @@ function FilaCuenta({ c, detalle, alTocar }: { c: Cuenta; detalle: string; alToc
     <button type="button" onClick={alTocar} className="flex w-full items-center gap-3 border-b border-linea py-2.5 text-left last:border-0">
       <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
       <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.nombre}</p><p className="truncate text-[12.5px] text-tenue">{detalle}</p></div>
-      <p className={`num font-semibold ${c.tipo === 'activo' && c.saldo < 0 ? 'text-alerta' : ''}`}>{dinero(c.saldo)}</p>
+      <p className={`num font-semibold ${c.tipo === 'activo' && c.saldo < 0 ? 'text-alerta' : ''}`}>{dinero(c.saldo, false, c.moneda)}</p>
       <span className="text-tenue" aria-hidden>›</span>
     </button>
   );

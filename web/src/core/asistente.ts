@@ -1,6 +1,6 @@
 import type { BaseDatos } from './db';
 import { armar, partes, sumarDias, type FechaISO } from './fechas';
-import { compromisosPendientes, disponibleReal, gastosPorCategoria, resumenTarjetas } from './panel';
+import { compromisosPendientes, disponibleReal, EN_PESOS, gastosPorCategoria, resumenTarjetas } from './panel';
 import { semaforo } from './monotributo';
 import { aPagarHasta } from './tarjetas';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
@@ -54,10 +54,10 @@ type Mov = { id: string; fecha: string; descripcion: string; importe: number; ca
 
 function gastos(db: BaseDatos, p: Periodo, categoriaId?: string | null): Mov[] {
   return db.todas<Mov>(
-    `SELECT o.id, o.fecha, o.descripcion, a.importe, c.nombre AS categoria
+    `SELECT o.id, o.fecha, o.descripcion, ${EN_PESOS} AS importe, c.nombre AS categoria
        FROM asientos a JOIN operaciones o ON o.id = a.operacion_id JOIN cuentas c ON c.id = a.cuenta_id
       WHERE c.tipo = 'gasto' AND o.fecha BETWEEN ? AND ? ${categoriaId ? 'AND c.id = ?' : ''}
-      ORDER BY a.importe DESC`, categoriaId ? [p.desde, p.hasta, categoriaId] : [p.desde, p.hasta]);
+      ORDER BY importe DESC`, categoriaId ? [p.desde, p.hasta, categoriaId] : [p.desde, p.hasta]);
 }
 
 function citasDe(movs: Mov[], max = 8): Cita[] {
@@ -141,7 +141,7 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
   if (/(cobre|ingres|gane|facture|vendi)/.test(t)) {
     const p = leerPeriodo(t, hoy);
     const movs = db.todas<Mov>(
-      `SELECT o.id, o.fecha, o.descripcion, -a.importe AS importe, c.nombre AS categoria
+      `SELECT o.id, o.fecha, o.descripcion, -${EN_PESOS} AS importe, c.nombre AS categoria
          FROM asientos a JOIN operaciones o ON o.id = a.operacion_id JOIN cuentas c ON c.id = a.cuenta_id
         WHERE c.tipo = 'ingreso' AND o.fecha BETWEEN ? AND ? ORDER BY o.fecha DESC`, [p.desde, p.hasta]);
     const total = movs.reduce((s, m) => s + m.importe, 0);

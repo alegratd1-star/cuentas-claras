@@ -6,6 +6,7 @@ import { interpretar } from '@/core/texto';
 import { describirComprobante, esNotaDeCredito, leerQRArca } from '@/core/qr-arca';
 import { leerQRDeImagen } from '@/lib/qr';
 import { BOTON_2, Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
+import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
 
 /* Dictado: usa el reconocimiento de voz que trae el navegador (Web Speech API). */
 interface Reconocedor {
@@ -89,6 +90,7 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [guardando, setGuardando] = useState(false);
   const [origen, setOrigen] = useState<'manual' | 'texto' | 'voz' | 'importacion'>('manual');
   const [avisoQR, setAvisoQR] = useState('');
+  const cot = useCotizacion(fecha, true);
   const fotoQR = useRef<HTMLInputElement>(null);
   const [frase, setFrase] = useState('');
   const [faltan, setFaltan] = useState<string[] | null>(null);
@@ -148,24 +150,33 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const dst = destinos.some((c) => c.id === destinoId) ? destinoId : destinos[0]?.id ?? '';
   const n = Number(cuotas);
   const centavos = aCentavos(importe);
+  // Monedas de las cuentas elegidas: si hay dólares se pide la cotización (y queda guardada en el movimiento).
+  const monedaCta = catalogo.medios.find((c) => c.id === cta)?.moneda ?? 'ARS';
+  const monedaDst = catalogo.medios.find((c) => c.id === dst)?.moneda ?? 'ARS';
+  const esCambio = tipo === 'transferencia' && monedaCta !== monedaDst;
+  const pideCotizacion = esCambio || ((tipo === 'gasto' || tipo === 'ingreso') && monedaCta === 'USD');
+  const valorCot = cot.valor();
+  const recibe = esCambio && centavos && valorCot ? (monedaCta === 'ARS' ? Math.round((centavos * 100) / valorCot) : Math.round((centavos * valorCot) / 100)) : null;
+  const conCot = pideCotizacion ? { cotizacion: valorCot, tipoCotizacion: cot.tipo } : {};
 
   async function guardar() {
     setError('');
     if (!centavos) { setError('Escribí un importe válido, por ejemplo 18.900'); return; }
     if (!cta) { setError(tipo === 'cuotas' ? 'Primero cargá una tarjeta de crédito en Cuentas' : 'Primero cargá una cuenta en Cuentas'); return; }
+    if (pideCotizacion && !valorCot) { setError('Escribí la cotización del dólar, por ejemplo 1.200'); return; }
     setGuardando(true);
     try {
       if (tipo === 'gasto') {
-        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen });
-        alGuardar(`Gasto guardado: ${dinero(centavos)}`);
+        await pedir('registrarGasto', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot });
+        alGuardar(`Gasto guardado: ${dinero(centavos, false, monedaCta)}`);
       } else if (tipo === 'ingreso') {
-        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen });
-        alGuardar(`Ingreso guardado: ${dinero(centavos)}`);
+        await pedir('registrarIngreso', { fecha, importe: centavos, categoriaId: cat, cuentaId: cta, descripcion, origen, ...conCot });
+        alGuardar(`Ingreso guardado: ${dinero(centavos, false, monedaCta)}`);
       } else if (tipo === 'transferencia') {
         if (!dst) throw new Error('Necesitás al menos dos cuentas');
-        await pedir('registrarTransferencia', { fecha, importe: centavos, desdeId: cta, haciaId: dst, descripcion });
+        await pedir('registrarTransferencia', { fecha, importe: centavos, desdeId: cta, haciaId: dst, descripcion, ...conCot });
         const destino = catalogo!.medios.find((c) => c.id === dst);
-        alGuardar(destino?.subtipo === 'tarjeta' ? `Pago de tarjeta guardado: ${dinero(centavos)}` : `Movimiento guardado: ${dinero(centavos)}`);
+        alGuardar(esCambio ? `${monedaCta === 'ARS' ? 'Compra' : 'Venta'} de dólares guardada: ${dinero(centavos, false, monedaCta)} → ${dinero(recibe ?? 0, false, monedaDst)}` : destino?.subtipo === 'tarjeta' ? `Pago de tarjeta guardado: ${dinero(centavos)}` : `Movimiento guardado: ${dinero(centavos, false, monedaCta)}`);
       } else {
         // El usuario escribe el total de la compra; el núcleo guarda el valor de cada cuota.
         if (!Number.isInteger(n) || n < 2 || n > 72) throw new Error('Las cuotas van de 2 a 72');
@@ -200,7 +211,7 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
         ))}
       </div>
 
-      <label className="mb-3 block text-sm">{tipo === 'cuotas' ? 'Total de la compra' : 'Importe'}
+      <label className="mb-3 block text-sm">{tipo === 'cuotas' ? 'Total de la compra' : esCambio ? `Importe que sale (${monedaCta === 'USD' ? 'US$' : '$'})` : monedaCta === 'USD' && tipo !== 'transferencia' ? 'Importe en dólares (US$)' : 'Importe'}
         <input className={`${CAMPO} num mt-1 text-2xl`} inputMode="decimal" placeholder="$ 0" autoFocus value={importe} onChange={(e) => setImporte(e.target.value)} />
       </label>
 
@@ -223,7 +234,14 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
       {tipo === 'transferencia' && (
         <>
           <Selector etiqueta="Hacia" valor={dst} opciones={destinos} alCambiar={setDestinoId} />
-          <p className="-mt-1 mb-3 text-xs text-tenue">Pasar plata entre tus cuentas o pagar una tarjeta no es un gasto: no cambia lo que tenés, solo dónde está.</p>
+          <p className="-mt-1 mb-3 text-xs text-tenue">{esCambio ? (monedaCta === 'ARS' ? 'Compra de dólares' : 'Venta de dólares') + ': no es un gasto, cambia la moneda de tu plata.' : 'Pasar plata entre tus cuentas o pagar una tarjeta no es un gasto: no cambia lo que tenés, solo dónde está.'}</p>
+        </>
+      )}
+
+      {pideCotizacion && (
+        <>
+          <CampoCotizacion c={cot} />
+          {esCambio && recibe !== null && <p className="-mt-1 mb-3 rounded-xl bg-suave px-3 py-2 text-sm">Recibís <b className="num">{dinero(recibe, false, monedaDst)}</b> en la cuenta de destino.</p>}
         </>
       )}
 

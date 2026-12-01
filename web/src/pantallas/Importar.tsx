@@ -5,6 +5,7 @@ import { diaMes, dinero } from '@/lib/formato';
 import type { Columnas, EstadoFila } from '@/core/importar';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON, BOTON_2, CAMPO, MensajeError, Selector, Tarjeta, useCatalogo } from '@/ui/comunes';
+import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
 
 type Resultado = ReturnType<Acciones['proponerImportacion']>;
 
@@ -32,6 +33,8 @@ export function Importar({ alCambiar }: { alCambiar: (t: string) => void }) {
 
   const cuentas = catalogo?.medios ?? [];
   const cta = cuentas.some((c) => c.id === cuentaId) ? cuentaId : cuentas[0]?.id ?? '';
+  const enDolares = cuentas.find((c) => c.id === cta)?.moneda === 'USD';
+  const cot = useCotizacion(new Date().toISOString().slice(0, 10), enDolares);
 
   // Cada vez que cambia el archivo, la cuenta o las columnas, se recalcula la propuesta.
   useEffect(() => {
@@ -60,9 +63,10 @@ export function Importar({ alCambiar }: { alCambiar: (t: string) => void }) {
     const filas = res.propuesta.filter((f) => elegidas.has(f.indice) && f.fecha && f.importe)
       .map((f) => ({ fecha: f.fecha!, descripcion: f.descripcion, importe: f.importe!, categoriaId: f.categoriaId }));
     if (!filas.length) { setError('No elegiste ningún movimiento para importar'); return; }
+    if (enDolares && !cot.valor()) { setError('Es una cuenta en dólares: escribí la cotización'); return; }
     setImportando(true);
     try {
-      await pedir('importarFilas', { cuentaId: cta, filas });
+      await pedir('importarFilas', { cuentaId: cta, filas, ...(enDolares ? { cotizacion: { valor: cot.valor() ?? 0, tipo: cot.tipo } } : {}) });
       alCambiar(`${filas.length === 1 ? 'Importado 1 movimiento' : `Importados ${filas.length} movimientos`}. Revisalos en Movimientos → Para revisar.`);
       setTexto(''); setArchivo(''); setRes(undefined); setColumnas(null);
     } catch (e) { setError((e as Error).message); }
@@ -84,6 +88,7 @@ export function Importar({ alCambiar }: { alCambiar: (t: string) => void }) {
       {texto && catalogo && (
         <Tarjeta titulo="2 · ¿De qué cuenta son?">
           <Selector etiqueta="Cuenta" valor={cta} opciones={cuentas} alCambiar={setCuentaId} />
+          {enDolares && <CampoCotizacion c={cot} etiqueta="Cotización para ver estos gastos en pesos" />}
           {res && (
             <details open={!res.columnas}>
               <summary className="cursor-pointer text-sm font-semibold text-positivo">Columnas del archivo {res.columnas ? '(detectadas)' : '(elegilas)'}</summary>
@@ -134,14 +139,14 @@ export function Importar({ alCambiar }: { alCambiar: (t: string) => void }) {
                         {f.estado === 'nueva' && f.importe! < 0 && catalogo && ` · ${catalogo.categoriasGasto.find((c) => c.id === f.categoriaId)?.nombre ?? 'Otros gastos'}`}
                       </span>
                     </span>
-                    <span className={`num font-semibold ${f.importe && f.importe > 0 ? 'text-positivo' : ''}`}>{f.importe ? dinero(f.importe, true) : ''}</span>
+                    <span className={`num font-semibold ${f.importe && f.importe > 0 ? 'text-positivo' : ''}`}>{f.importe ? dinero(f.importe, true, enDolares ? 'USD' : 'ARS') : ''}</span>
                   </label>
                 </li>
               );
             })}
           </ul>
           <div className="mt-3 flex items-center justify-between text-sm">
-            <span className="text-tenue">{elegidas.size} elegidos · neto <b className="num">{dinero(total, true)}</b></span>
+            <span className="text-tenue">{elegidas.size} elegidos · neto <b className="num">{dinero(total, true, enDolares ? 'USD' : 'ARS')}</b></span>
           </div>
           <button type="button" className={`${BOTON} mt-3 w-full`} disabled={importando || elegidas.size === 0} onClick={importar}>
             {importando ? 'Importando…' : `Importar ${elegidas.size} ${elegidas.size === 1 ? 'movimiento' : 'movimientos'}`}

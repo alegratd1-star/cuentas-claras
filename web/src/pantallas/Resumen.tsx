@@ -62,7 +62,7 @@ export function Resumen({ hoy }: { hoy: string }) {
           </Bloque>
 
           <Bloque titulo={`Saldos al ${diaMes(d.hasta)}`}>
-            {d.saldos.map((s) => <Linea key={s.id} izq={s.nombre} der={dinero(s.saldo)} nota={s.tipo === 'pasivo' ? 'deuda' : undefined} />)}
+            {d.saldos.map((s) => <Linea key={s.id} izq={s.nombre} der={dinero(s.saldo, false, s.moneda)} nota={s.tipo === 'pasivo' ? 'deuda' : undefined} />)}
             <Linea izq="Deuda total en tarjetas (con cuotas futuras)" der={dinero(d.deudaTarjetas)} />
           </Bloque>
 

@@ -24,7 +24,7 @@ function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (
           <div key={m.id} className="border-b border-linea py-2.5 last:border-0">
             <div className="flex items-baseline justify-between gap-2">
               <p className="min-w-0 truncate font-semibold">{m.descripcion || m.categoria}</p>
-              <p className={`num font-semibold ${m.tipoCategoria === 'ingreso' ? 'text-positivo' : ''}`}>{dinero(m.tipoCategoria === 'ingreso' ? m.importe : -m.importe, true)}</p>
+              <p className={`num font-semibold ${m.tipoCategoria === 'ingreso' ? 'text-positivo' : ''}`}>{dinero(m.tipoCategoria === 'ingreso' ? m.importe : -m.importe, true, m.moneda)}</p>
             </div>
             <p className="text-[12px] text-tenue">{diaMes(m.fecha)} · {m.cuenta} · {m.origen === 'voz' ? '🎤 dictado' : m.origen === 'texto' ? '✍️ escrito' : m.origen === 'importacion' ? '📥 importado' : 'cargado a mano'}</p>
             <div className="mt-1.5 flex gap-2">
@@ -44,8 +44,8 @@ function BandejaRevision({ version, alCambiar }: { version: number; alCambiar: (
 
 type Movimiento = ReturnType<Acciones['movimientos']>[number];
 
-const ICONO_TIPO: Record<string, string> = { transferencia: '🔁', pago_tarjeta: '💳', ajuste: '🏁' };
-const ETIQUETA_TIPO: Record<string, string> = { transferencia: 'Entre cuentas', pago_tarjeta: 'Pago de tarjeta', ajuste: 'Saldo inicial' };
+const ICONO_TIPO: Record<string, string> = { transferencia: '🔁', pago_tarjeta: '💳', ajuste: '🏁', cambio: '💱' };
+const ETIQUETA_TIPO: Record<string, string> = { transferencia: 'Entre cuentas', pago_tarjeta: 'Pago de tarjeta', ajuste: 'Saldo inicial', cambio: 'Cambio de moneda' };
 
 export function Movimientos({ version, alCambiar }: { version: number; alCambiar: (texto: string) => void }) {
   const [lista, setLista] = useState<Movimiento[]>();
@@ -64,7 +64,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
   for (const m of filtrada) porDia.set(m.fecha, [...(porDia.get(m.fecha) ?? []), m]);
 
   async function anular(m: Movimiento) {
-    const texto = `¿Anular "${m.descripcion || m.categoria}" por ${dinero(Math.abs(m.importe))}? Se borra el movimiento y se recalculan los saldos.`;
+    const texto = `¿Anular "${m.descripcion || m.categoria}" por ${dinero(Math.abs(m.importe), false, m.moneda)}? Se borra el movimiento y se recalculan los saldos.`;
     if (!window.confirm(texto)) return;
     await pedir('anularOperacion', { id: m.id });
     setAbierto(undefined);
@@ -90,7 +90,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
         <Tarjeta key={fecha} titulo={fechaDia(fecha)}>
           {items.map((m) => {
             const positivo = m.importe > 0;
-            const neutro = m.tipo === 'transferencia' || m.tipo === 'pago_tarjeta' || m.tipo === 'ajuste';
+            const neutro = m.tipo === 'transferencia' || m.tipo === 'pago_tarjeta' || m.tipo === 'ajuste' || m.tipo === 'cambio';
             return (
               <div key={m.id} className="border-b border-linea last:border-0">
                 <button type="button" onClick={() => setAbierto(abierto === m.id ? undefined : m.id)} aria-expanded={abierto === m.id}
@@ -103,7 +103,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
                     </p>
                   </div>
                   <p className={`num font-semibold ${neutro ? 'text-tenue' : positivo ? 'text-positivo' : ''}`}>
-                    {neutro ? dinero(Math.abs(m.importe)) : dinero(m.importe, true)}
+                    {neutro && m.tipo !== 'cambio' ? dinero(Math.abs(m.importe), false, m.moneda) : dinero(m.importe, true, m.moneda)}
                   </p>
                 </button>
                 {abierto === m.id && catalogo && (m.tipo === 'gasto' || m.tipo === 'ingreso' || m.tipo === 'compra_cuotas') && (
@@ -119,7 +119,7 @@ export function Movimientos({ version, alCambiar }: { version: number; alCambiar
                 )}
                 {abierto === m.id && (
                   <div className="flex items-center justify-between gap-2 pb-3">
-                    <p className="text-xs text-tenue">{m.tipo === 'compra_cuotas' ? 'Se cuenta como gasto una sola vez, por el total.' : neutro ? 'No es gasto ni ingreso.' : ''}</p>
+                    <p className="text-xs text-tenue">{m.tipo === 'compra_cuotas' ? 'Se cuenta como gasto una sola vez, por el total.' : m.tipo === 'cambio' ? `Cambio de moneda a ${dinero(m.cotizacion ?? 0)} por dólar. No es gasto ni ingreso.` : neutro ? 'No es gasto ni ingreso.' : m.moneda === 'USD' && m.cotizacion ? `Cotización guardada: ${dinero(m.cotizacion)} por dólar.` : ''}</p>
                     <button type="button" onClick={() => anular(m)} className={`${BOTON_2} text-sm text-alerta`}>Anular</button>
                   </div>
                 )}

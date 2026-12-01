@@ -18,6 +18,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
   const [subtipo, setSubtipo] = useState<Subtipo>('banco');
   const [nombre, setNombre] = useState('');
   const [saldo, setSaldo] = useState('');
+  const [moneda, setMoneda] = useState<'ARS' | 'USD'>('ARS');
   const [cierre, setCierre] = useState('');
   const [vence, setVence] = useState('');
   const [resumen, setResumen] = useState('');
@@ -37,7 +38,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
     try {
       const datos = subtipo === 'tarjeta'
         ? { subtipo, nombre, cierreDia: Number(cierre) || 0, vencimientoDia: Number(vence) || 0, saldoResumen: montos[0]!, consumosDesdeCierre: montos[1]! }
-        : { subtipo, nombre, saldo: montos[0]! };
+        : subtipo === 'prestamo' ? { subtipo, nombre, saldo: montos[0]! } : { subtipo, nombre, saldo: montos[0]!, moneda };
       await pedir('altaCuenta', { datos, hoy });
       alGuardar(`${tipo.icono} ${nombre.trim()} agregada`);
     } catch (err) {
@@ -61,9 +62,18 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
         <input className={`${CAMPO} mt-1`} placeholder={tipo.ejemplo} autoFocus value={nombre} onChange={(e) => setNombre(e.target.value)} />
       </label>
 
+      {subtipo !== 'tarjeta' && subtipo !== 'prestamo' && (
+        <div role="radiogroup" aria-label="Moneda" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-suave p-1 text-sm">
+          {([['ARS', '$ Pesos'], ['USD', 'US$ Dólares']] as const).map(([m, t]) => (
+            <button key={m} type="button" role="radio" aria-checked={moneda === m} onClick={() => setMoneda(m)}
+              className={`min-h-10 rounded-lg font-semibold ${moneda === m ? 'bg-superficie text-tinta shadow-sm' : 'text-tenue'}`}>{t}</button>
+          ))}
+        </div>
+      )}
+
       {subtipo !== 'tarjeta' ? (
-        <label className="mb-3 block text-sm">{subtipo === 'prestamo' ? '¿Cuánto debés hoy?' : '¿Cuánto tenés hoy?'}
-          <input className={`${CAMPO} num mt-1 text-xl`} inputMode="decimal" placeholder="$ 0" value={saldo} onChange={(e) => setSaldo(e.target.value)} />
+        <label className="mb-3 block text-sm">{subtipo === 'prestamo' ? '¿Cuánto debés hoy?' : moneda === 'USD' ? '¿Cuántos dólares tenés hoy?' : '¿Cuánto tenés hoy?'}
+          <input className={`${CAMPO} num mt-1 text-xl`} inputMode="decimal" placeholder={moneda === 'USD' && subtipo !== 'prestamo' ? 'US$ 0' : '$ 0'} value={saldo} onChange={(e) => setSaldo(e.target.value)} />
         </label>
       ) : (
         <>

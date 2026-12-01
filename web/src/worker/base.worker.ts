@@ -15,6 +15,8 @@ import { deudaTotal } from '@/core/tarjetas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
+import { aPesos, borrarCotizacion, cotizacionVigente, guardarCotizacion, guardarTipoPreferido, listarCotizaciones, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido, type TipoDolar } from '@/core/cotizaciones';
+import type { TipoCotizacion } from '@/core/libro';
 import { detectarColumnas, importarFilas, leerCSV, posiblesDuplicados, proponerImportacion, type Columnas, type FilaAImportar } from '@/core/importar';
 import { sumarDias, type FechaISO } from '@/core/fechas';
 
@@ -91,10 +93,10 @@ async function restaurar(bytes: Uint8Array): Promise<boolean> {
   }
 }
 
-type Item = { id: string; nombre: string; icono: string | null; subtipo: string | null };
+type Item = { id: string; nombre: string; icono: string | null; subtipo: string | null; moneda?: 'ARS' | 'USD' };
 export type CompromisoPendiente = {
   id: string; nombre: string; importe: number; vence: string; icono: string | null;
-  recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null;
+  recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null; moneda: 'ARS' | 'USD';
 };
 
 /*
@@ -145,7 +147,16 @@ const MUTANTES = new Set([
   'cargarEjemplo', 'altaCuenta', 'editarCuenta', 'archivarCuenta', 'cargarCuotasEnCurso', 'registrarGasto', 'registrarIngreso',
   'registrarTransferencia', 'registrarCompraEnCuotas', 'anularOperacion', 'crearCompromiso', 'pagarCompromiso', 'borrarCompromiso',
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
+  'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
 ]);
+
+/** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
+function dolarHoy(b: BaseDatos, hoy: FechaISO) {
+  const tipo = tipoPreferido(b);
+  const c = cotizacionVigente(b, tipo, hoy);
+  const total = disponibleReal(b, hoy, hoy).dolares.totalSaldos;
+  return { tipo, nombre: NOMBRE_DOLAR[tipo], cotizacion: c, equivalente: c ? aPesos(total, c.valor) : null };
+}
 
 const acciones = {
   cargarEjemplo(b: BaseDatos) {
@@ -164,16 +175,18 @@ const acciones = {
       monotributo: semaforo(b, p.hoy),
       proyeccion: proyeccionCierre(b, p.hoy),
       porRevisar: paraRevisar(b).length,
+      dolar: dolarHoy(b, p.hoy),
     };
   },
   catalogo(b: BaseDatos) {
-    const cuentas = b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 0 AND moneda = 'ARS' ORDER BY tipo, nombre");
+    // Cuentas en pesos primero; las de dólares llevan su moneda para que la pantalla pida la cotización.
+    const cuentas = b.todas<Item>("SELECT id, nombre, icono, subtipo, moneda FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 0 ORDER BY tipo, moneda, nombre");
     return {
       categoriasGasto: b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo = 'gasto' AND archivada = 0 ORDER BY nombre"),
       categoriasIngreso: b.todas<Item>("SELECT id, nombre, icono, subtipo FROM cuentas WHERE tipo = 'ingreso' AND archivada = 0 ORDER BY nombre"),
       medios: cuentas,
       liquidas: cuentas.filter((c) => c.subtipo !== 'tarjeta'),
-      tarjetas: cuentas.filter((c) => c.subtipo === 'tarjeta'),
+      tarjetas: cuentas.filter((c) => c.subtipo === 'tarjeta' && c.moneda === 'ARS'),
     };
   },
   /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). Incluye las archivadas. */
@@ -188,7 +201,7 @@ const acciones = {
   },
   compromisos(b: BaseDatos) {
     return b.todas<CompromisoPendiente>(
-      "SELECT id, nombre, importe, vence, icono, recurrencia, categoria_id, cuenta_pago_id FROM compromisos WHERE estado = 'pendiente' ORDER BY vence");
+      "SELECT id, nombre, importe, vence, icono, recurrencia, categoria_id, cuenta_pago_id, moneda FROM compromisos WHERE estado = 'pendiente' ORDER BY vence");
   },
   altaCuenta(b: BaseDatos, p: { datos: DatosAlta; hoy: FechaISO }) {
     return altaCuenta(b, p.datos, p.hoy);
@@ -223,8 +236,8 @@ const acciones = {
   crearCompromiso(b: BaseDatos, p: Parameters<typeof crearCompromiso>[1]) {
     return crearCompromiso(b, p);
   },
-  pagarCompromiso(b: BaseDatos, p: { id: string; fecha: FechaISO; cuentaId: string; importe?: number }) {
-    return pagarCompromiso(b, p.id, { fecha: p.fecha, cuentaId: p.cuentaId, importe: p.importe });
+  pagarCompromiso(b: BaseDatos, p: { id: string; fecha: FechaISO; cuentaId: string; importe?: number; cotizacion?: number | null; tipoCotizacion?: TipoCotizacion | null }) {
+    return pagarCompromiso(b, p.id, { fecha: p.fecha, cuentaId: p.cuentaId, importe: p.importe, cotizacion: p.cotizacion, tipoCotizacion: p.tipoCotizacion });
   },
   borrarCompromiso(b: BaseDatos, p: { id: string }) {
     borrarCompromiso(b, p.id);
@@ -245,11 +258,31 @@ const acciones = {
       propuesta: columnas ? proponerImportacion(b, filas, encabezado, columnas, p.cuentaId, categorias) : [],
     };
   },
-  importarFilas(b: BaseDatos, p: { cuentaId: string; filas: FilaAImportar[] }) {
-    return importarFilas(b, p.cuentaId, p.filas);
+  importarFilas(b: BaseDatos, p: { cuentaId: string; filas: FilaAImportar[]; cotizacion?: { valor: number; tipo: TipoCotizacion } }) {
+    return importarFilas(b, p.cuentaId, p.filas, p.cotizacion);
   },
   posiblesDuplicados(b: BaseDatos, p: { importe: number; fecha: FechaISO }) {
     return posiblesDuplicados(b, p.importe, p.fecha);
+  },
+  cotizaciones(b: BaseDatos, p: { hoy: FechaISO }) {
+    return { lista: listarCotizaciones(b), preferido: tipoPreferido(b), vigentes: TIPOS_DOLAR.map((t) => cotizacionVigente(b, t, p.hoy)) };
+  },
+  /** Cotización sugerida para registrar algo en dólares en esa fecha (la del tipo preferido). */
+  cotizacionSugerida(b: BaseDatos, p: { fecha: FechaISO }) {
+    const tipo = tipoPreferido(b);
+    return { tipo, cotizacion: cotizacionVigente(b, tipo, p.fecha) };
+  },
+  guardarCotizacion(b: BaseDatos, p: Parameters<typeof guardarCotizacion>[1]) {
+    guardarCotizacion(b, p);
+    return true;
+  },
+  borrarCotizacion(b: BaseDatos, p: { fecha: FechaISO; tipo: TipoDolar }) {
+    borrarCotizacion(b, p.fecha, p.tipo);
+    return true;
+  },
+  guardarTipoPreferido(b: BaseDatos, p: { tipo: TipoDolar }) {
+    guardarTipoPreferido(b, p.tipo);
+    return true;
   },
   paraRevisar(b: BaseDatos) {
     return paraRevisar(b);

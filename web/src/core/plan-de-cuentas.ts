@@ -5,6 +5,7 @@ import { crearCuenta } from './libro';
 // El usuario puede renombrarlas, archivarlas o sumar las suyas.
 export const CATEGORIAS_BASE: { id: string; nombre: string; tipo: 'gasto' | 'ingreso' | 'patrimonio'; icono: string }[] = [
   { id: 'pat-saldo-inicial', nombre: 'Saldos iniciales', tipo: 'patrimonio', icono: '🏁' },
+  { id: 'pat-cambio', nombre: 'Cambio de moneda', tipo: 'patrimonio', icono: '💱' },
   { id: 'cat-super', nombre: 'Súper y almacén', tipo: 'gasto', icono: '🛒' },
   { id: 'cat-vivienda', nombre: 'Vivienda', tipo: 'gasto', icono: '🏠' },
   { id: 'cat-servicios', nombre: 'Servicios', tipo: 'gasto', icono: '💡' },

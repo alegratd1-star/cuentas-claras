@@ -17,6 +17,8 @@ const esquemaAlta = z.discriminatedUnion('subtipo', [
     subtipo: z.enum(['banco', 'billetera', 'efectivo']),
     nombre: z.string().trim().min(1, 'Poné un nombre, por ejemplo "Banco Nación"'),
     saldo: centavosOpc,
+    /** Cuentas y billeteras pueden ser en pesos o en dólares; el saldo va en esa moneda. */
+    moneda: z.enum(['ARS', 'USD']).default('ARS'),
   }),
   z.object({
     subtipo: z.literal('prestamo'),
@@ -72,7 +74,7 @@ export function altaCuenta(db: BaseDatos, datos: DatosAlta, hoy: FechaISO): stri
       id = crearCuenta(db, { nombre: d.nombre, tipo: 'pasivo', subtipo: 'prestamo', icono: ICONOS.prestamo });
       if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });
     } else {
-      id = crearCuenta(db, { nombre: d.nombre, tipo: 'activo', subtipo: d.subtipo, icono: ICONOS[d.subtipo] });
+      id = crearCuenta(db, { nombre: d.nombre, tipo: 'activo', subtipo: d.subtipo, moneda: d.moneda, icono: d.moneda === 'USD' ? '💵' : ICONOS[d.subtipo] });
       if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });
     }
   });

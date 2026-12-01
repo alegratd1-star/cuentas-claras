@@ -1,8 +1,13 @@
 const pesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
-/** Centavos → "$ 12.500". Con signo: "− $ 12.500" / "+ $ 12.500". */
-export function dinero(centavos: number, conSigno = false): string {
-  const s = pesos.format(Math.abs(centavos) / 100).replace(/ /g, ' ');
+// Dólares con centavos y prefijo "US$" para no confundirlos con pesos.
+const dolares = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Centavos → "$ 12.500" (o "US$ 12,50" en dólares). Con signo: "− $ 12.500" / "+ $ 12.500". */
+export function dinero(centavos: number, conSigno = false, moneda: 'ARS' | 'USD' = 'ARS'): string {
+  const s = moneda === 'USD'
+    ? `US$ ${dolares.format(Math.abs(centavos) / 100)}`
+    : pesos.format(Math.abs(centavos) / 100).replace(/ /g, ' ');
   if (!conSigno) return centavos < 0 ? `− ${s}` : s;
   return `${centavos < 0 ? '−' : '+'} ${s}`;
 }
