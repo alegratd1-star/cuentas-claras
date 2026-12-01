@@ -560,6 +560,17 @@ Orden recomendado: núcleo + cuotas + Monotributo manual (Etapa 1) → comproban
 - Nombre: **Cuentas Claras** (versión inteligente del producto existente).
 - Público inicial: **monotributistas y dueños de negocio**.
 - Carpeta del proyecto: `C:\Users\User\Documents\contador-personal`.
+- Alcance del producto principal (01/12/2026): **aprobado el grupo A** del benchmark ampliado (`evidencias/BENCHMARK-AMPLIADO.md`):
+  - A1 · Proyección diaria del saldo.
+  - A2 · Calendario financiero.
+  - A3 · Aumentos, cargos inusuales y duplicados.
+  - A4 · Patrimonio en pesos y dólares.
+  - A5 · Plan de deudas.
+  - A6 · Gastos anuales y fondo de emergencia.
+  - A7 · ¿Me conviene en cuotas?
+  - A8 · Conciliar y dividir.
+  
+  Plan de implementación en `PLAN-GRUPO-A.md`, integrado con las correcciones de `AUDITORIA.md`.
 - Base local: **sí** a la prueba técnica SQLite-WASM vs. IndexedDB al inicio de la Etapa 1. **Hecha el 27/11/2026: se recomienda SQLite-WASM (OPFS, opfs-sahpool, en un worker).** Ver `DECISION-BASE-LOCAL.md`. Falta confirmarla en iPhone y Android.
 - Sigue abierto: enlace de Buffolio.
 

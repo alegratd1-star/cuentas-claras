@@ -1,0 +1,148 @@
+# Plan de implementación · Grupo A + correcciones de la auditoría
+
+Fecha: 01/12/2026 · Estado: **propuesta, pendiente de aprobación** · Base: `AUDITORIA.md` §5 y `evidencias/BENCHMARK-AMPLIADO.md` §2-A
+
+Todo funciona en el teléfono, sin servidor, sin servicios pagos y sin IA externa. La única excepción es la prueba real sin conexión en el celular (H-10), que necesita publicar en un hosting de prueba y queda **como decisión aparte**.
+
+---
+
+## Fase 0 · Integridad de datos primero (correcciones de la auditoría)
+
+Antes de sumar funciones que proyectan y comparan (A1, A3, A4), los datos históricos tienen que ser estables.
+
+| # | Corrige | Qué se hace | Por qué antes del grupo A |
+|---|---|---|---|
+| 0.1 | H-02 (alta) | **Días de cierre y vencimiento con vigencia:** cada cambio queda con su fecha "desde"; los resúmenes ya cerrados usan los días que regían entonces | A1 y A7 proyectan resúmenes: no pueden cambiar el pasado |
+| 0.2 | H-01 | **Anular sin borrar:** la operación pasa a una papelera (tablas de anuladas) con fecha y motivo, se puede restaurar y deja de contar en saldos y reportes | A3 y A4 comparan contra el historial |
+| 0.3 | H-03 | **Referencia de origen:** archivo y fila en CSV; CUIT, tipo, punto de venta y número en QR. Detecta "esta factura ya la cargaste" | A8 (conciliar) y A3 (duplicados) la usan |
+| 0.4 | H-04 | Auditar cotizaciones, descartes de recurrentes, "revisado" y categoría de Monotributo | Trazabilidad completa |
+| 0.5 | H-06 | Al archivar una cuenta usada por vencimientos, pedir otra cuenta de pago | — |
+| 0.6 | H-07 | El asistente responde por dólares y cotizaciones | — |
+| 0.7 | H-09 | Antes de aplicar una regla a anteriores, mostrar qué meses de presupuesto cambian | — |
+| 0.8 | H-11 | Fuentes servidas desde el propio sitio | — |
+| 0.9 | Prevención | El escenario combinado de la auditoría pasa a ser prueba permanente del proyecto | — |
+
+H-05 (duplicados a mano) se resuelve dentro de **A3**.
+
+**Decisión de diseño de 0.2:** en vez de marcar "anulada" en la misma tabla, que obligaría a filtrar en decenas de consultas con riesgo de olvidar alguna, la operación y sus asientos se **mueven** a tablas de papelera. Las consultas actuales quedan intactas y no hay posibilidad de que una anulada se cuele en un saldo.
+
+---
+
+## Fase 1 · Las ocho funciones, en orden
+
+| Paso | Función | Se apoya en |
+|---|---|---|
+| 1 | **A8 · Conciliar el saldo y dividir un movimiento** | Fase 0 (referencia de origen, auditoría) |
+| 2 | **A3 · Aumentos, cargos inusuales y posibles duplicados** | Clave de comercio, recurrentes, papelera |
+| 3 | **A2 · Calendario financiero** | Vencimientos, resúmenes, cuotas, cobros esperados (nuevo) |
+| 4 | **A1 · Proyección diaria del saldo + alerta de saldo bajo** | Calendario (mismos eventos), disponible real |
+| 5 | **A7 · ¿Me conviene en cuotas?** | Proyección (A1), resúmenes futuros |
+| 6 | **A6 · Gastos anuales y fondo de emergencia** | Metas, recurrentes anuales |
+| 7 | **A5 · Plan para salir de deudas** | Tarjetas, préstamos, condiciones de cada deuda (nuevo) |
+| 8 | **A4 · Patrimonio en pesos y dólares** | Saldos, cotizaciones, activos valuados (nuevo) |
+
+Cada paso termina con pruebas, typecheck, build, revisión en el navegador en tamaño celular, commit, subida a GitHub y el enlace del celular actualizado.
+
+---
+
+## 1. Componentes que se reutilizan (sin duplicar)
+
+| Existente | Para |
+|---|---|
+| Partida doble por moneda (`registrarOperacion`) | Dividir un gasto (varios asientos de categoría), ajuste de conciliación |
+| `claveComercio`, `detectarRecurrentes` | A3: aumentos de servicios y duplicados |
+| `posiblesDuplicados` (QR) y la conciliación de la importación | A3: aviso de duplicado al cargar a mano |
+| `cuotasFuturas`, `aPagarHasta`, `vencimientoDeCierre` | A1, A2, A5, A7 |
+| `disponibleReal`, `proyeccionCierre` | A1 (la proyección diaria generaliza la de fin de mes, que pasa a usarla) |
+| Vencimientos (`compromisos`) | A2 y A1: se les suma el tipo "cobro" (ingreso esperado), en vez de crear otro módulo |
+| Metas (`metas`, `meta_aportes`) | A6: meta anual que se renueva y fondo de emergencia. No es un módulo nuevo |
+| Cotizaciones | A4 (valuar dólares) y A7 |
+| Asistente con citas | Preguntas nuevas: "¿cuándo me quedo corto?", "¿me conviene en cuotas?", "¿cuánto valgo?" |
+| Hojas, tarjetas, selector, campo de cotización | Todas las pantallas |
+
+## 2. Pantallas
+
+**Nuevas (4):**
+- **Calendario** (`#calendario`): mes con puntos por día; al tocar un día, su detalle.
+- **Proyección** (`#proyeccion`): línea de saldo a 30, 90 o 365 días, con el día de "te quedás corto" marcado.
+- **Deudas** (`#deudas`): plan con estrategia, fecha libre de deudas e interés ahorrado.
+- **Patrimonio** (`#patrimonio`): total en pesos y en dólares, evolución mensual, activos y pasivos.
+
+**Hojas nuevas:**
+- **Conciliar cuenta**, desde Cuentas.
+- **Dividir movimiento**, desde Registrar o Movimientos.
+- **¿Me conviene en cuotas?**, desde Registrar → En cuotas y desde el asistente.
+- **Nuevo cobro esperado**, en Vencimientos.
+
+**Cambios en lo existente:**
+- **Inicio:** tarjeta de avisos (A3), aviso de "te quedás corto el día X" (A1) y accesos a calendario, patrimonio y deudas.
+- **Movimientos:** papelera con anuladas y restaurar; movimientos divididos como "Varias categorías".
+- **Metas:** tipos "anual" y "fondo de emergencia".
+- **Cuentas:** conciliar, condiciones de cada deuda (tasa, pago mínimo) y activos valuados (inmuebles, autos, inversiones).
+
+## 3. Base de datos · migración v4 (una sola)
+
+Mismo procedimiento que la v3: copia automática previa, claves foráneas apagadas solo durante la migración, verificación de integridad antes de confirmar y prueba con una base v3 con datos.
+
+| Tabla o columna | Para |
+|---|---|
+| `tarjeta_ciclos(tarjeta_id, desde, cierre_dia, vencimiento_dia)` | 0.1. Se carga con los días actuales "desde siempre"; cada edición agrega una fila |
+| `operaciones_anuladas`, `asientos_anulados` (+ `anulada_en`, `motivo`) | 0.2. Papelera restaurable |
+| `operaciones.ref_tipo`, `operaciones.ref_valor` (con índice) | 0.3. Origen (`csv`: archivo#fila; `qr`: CUIT-tipo-pv-número) |
+| `conciliaciones(cuenta_id, fecha, saldo_declarado, saldo_app, diferencia, operacion_ajuste_id)` | A8 |
+| `avisos_descartados(clave, hasta)` | A3. "No mostrar más" o "posponer" |
+| `compromisos.tipo` (`pago`/`cobro`) | A1 y A2. Al cobrarlo se registra un ingreso |
+| `metas.tipo` (`normal`/`anual`/`emergencia`), `metas.renovar` | A6 |
+| `deuda_condiciones(cuenta_id, desde, tasa_nominal_anual, pago_minimo_pct)` | A5. Tasas que carga la persona, con vigencia |
+| `activos_valuados(id, nombre, tipo, moneda)` + `valuaciones(activo_id, fecha, valor)` | A4. Bienes e inversiones fuera del disponible, con historial de valores |
+| `supuestos(clave, valor, desde)` | A7. Inflación mensual esperada que carga la persona; nunca se inventa |
+
+La partida doble no cambia. Los activos valuados quedan fuera del libro, porque no son plata disponible ni movimientos, y solo suman al patrimonio.
+
+## 4. Relación con los movimientos
+
+- **0.1 · Ciclos de tarjeta:** cada resumen usa el ciclo vigente a la fecha de su cierre. Cambiar los días afecta desde el próximo cierre.
+- **0.2 · Anular:** la operación sale de los saldos (se mueve a la papelera) y restaurarla la devuelve igual, con el mismo identificador.
+- **A8 · Conciliar:** registra un **ajuste** visible por la diferencia, contra la cuenta "Diferencias de conciliación", con referencia a la conciliación.
+- **A8 · Dividir:** un solo movimiento con varios asientos de categoría, que suman el total. Presupuesto, reportes y reglas ya lo soportan. "Cambiar categoría" pasa a "editar reparto".
+- **A3 · Avisos:** no crean movimientos; solo leen. Un duplicado se resuelve anulándolo (papelera) o descartando el aviso.
+- **A2 y A1 · Calendario y proyección:** solo leen; los cobros esperados pasan a ingresos al confirmarlos.
+- **A7 · ¿Me conviene en cuotas?:** simula sin grabar. Si se decide, se registra con el formulario de cuotas que ya existe.
+- **A6 · Gastos anuales y fondo:** son metas; lo apartado sigue descontándose del disponible.
+- **A5 · Plan de deudas:** solo calcula. Los pagos se registran como hasta ahora ("Entre cuentas").
+- **A4 · Patrimonio:** saldos del libro + activos valuados − pasivos. Los dólares se valúan con la cotización vigente a cada fecha, siempre aparte del disponible.
+
+## 5. Pruebas automáticas (además de las 110 actuales)
+
+- **Migración v4:** una base v3 con datos (dólares, metas, presupuesto, reglas, cuotas) migra sin perder nada; el escenario combinado sigue cuadrando.
+- **0.1:** cambiar el día de cierre no cambia el importe de un resumen ya cerrado; los nuevos usan los días nuevos.
+- **0.2:** anular saca la operación de saldos, presupuesto, patrimonio y exportación; restaurar la devuelve idéntica; anular un pago de vencimiento sigue reabriendo el vencimiento.
+- **0.3:** el mismo QR dos veces avisa "ya cargada"; la referencia se exporta.
+- **A8:** conciliar con diferencia crea el ajuste exacto; sin diferencia no crea nada. Dividir: la suma de partes es igual al total; el presupuesto reparte por categoría; no se acepta un reparto que no suma.
+- **A3:** detecta un aumento de servicio mayor al umbral; un gasto inusual contra el promedio de 3 meses; dos cargos iguales en 1 a 3 días. No avisa lo descartado ni lo anulado.
+- **A2:** cada evento aparece una vez en su día (vencimientos, cobros, cierres, vencimientos de resumen, cuotas, aportes).
+- **A1:** el saldo proyectado del día N es igual al saldo de hoy más los eventos hasta N menos el gasto diario estimado. Detecta el primer día bajo el umbral. Coincide con el disponible real del horizonte.
+- **A7:** con inflación 0 y sin interés, contado y cuotas valen lo mismo; con inflación mayor a 0, las cuotas sin interés valen menos hoy; el impacto por resumen coincide con los resúmenes futuros simulados.
+- **A6:** la meta anual calcula el aporte mensual y se renueva al cumplirse la fecha; el fondo de emergencia es igual a N meses de vencimientos fijos.
+- **A5:** las estrategias "primero la más cara" y "primero la más chica" ordenan bien; la fecha libre de deudas y el interés coinciden con un cálculo de control; sin tasa cargada, no inventa ninguna y lo pide.
+- **A4:** patrimonio = activos − pasivos en pesos y en dólares; evolución mensual con valuaciones históricas; anuladas excluidas.
+
+## 6. Sin conexión
+
+| Función | Sin internet | Notas |
+|---|---|---|
+| Fase 0 completa | Total | — |
+| A1 a A8 | Total | Inflación, tasas, valuaciones y cotizaciones se cargan a mano |
+| Avisos (A3, A1) | Total, **dentro de la app** | Se ven al abrirla. Las notificaciones del sistema con la app cerrada requieren servicios del navegador que no son confiables en iPhone: quedan para más adelante |
+
+## 7. Decisión aparte: prueba real sin conexión (H-10)
+
+Para verificar la instalación y el uso sin conexión en Android e iPhone hace falta HTTPS real, es decir, publicar en un hosting de prueba. **No lo hago sin tu aprobación.** Opciones:
+- Vercel Hobby: gratis, solo para uso personal y no comercial según sus condiciones.
+- Otro proveedor que elijas.
+
+Mientras tanto, la app ya recomienda instalarla y hacer copias. En iPhone, Safari puede borrar los datos de sitios no instalados después de días sin uso, así que **instalarla es importante.**
+
+## Orden y estimación
+
+Fase 0 completa → A8 → A3 → A2 → A1 → A7 → A6 → A5 → A4. Cada paso se presenta terminado y probado antes de pasar al siguiente, como con las cinco funciones.
