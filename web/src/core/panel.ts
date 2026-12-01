@@ -33,10 +33,11 @@ export function saldosPorCuenta(db: BaseDatos, hasta?: FechaISO): SaldoCuenta[] 
 
 export interface Compromiso { id: string; nombre: string; importe: number; vence: FechaISO; icono: string | null; recurrencia: string | null; moneda: 'ARS' | 'USD' }
 
-export function compromisosPendientes(db: BaseDatos, hasta?: FechaISO): Compromiso[] {
+/** Vencimientos (pagos) pendientes; con tipo 'cobro', los ingresos esperados. Los cobros nunca suman al disponible: se cuentan cuando entran. */
+export function compromisosPendientes(db: BaseDatos, hasta?: FechaISO, tipo: 'pago' | 'cobro' = 'pago'): Compromiso[] {
   return db.todas<Compromiso>(
     `SELECT id, nombre, importe, vence, icono, recurrencia, moneda FROM compromisos
-      WHERE estado = 'pendiente' ${hasta ? 'AND vence <= ?' : ''} ORDER BY vence`, hasta ? [hasta] : []);
+      WHERE estado = 'pendiente' AND tipo = ? ${hasta ? 'AND vence <= ?' : ''} ORDER BY vence`, hasta ? [tipo, hasta] : [tipo]);
 }
 
 export interface DisponibleReal {

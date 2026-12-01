@@ -500,14 +500,14 @@ export function restaurarOperacion(db: BaseDatos, operacionId: string): void {
     if (control.some((c) => c.s !== 0)) throw new ErrorContable('La operación de la papelera no cuadra; no se restauró');
     // Si pagaba un vencimiento que sigue pendiente, vuelve a quedar pagado (y se agenda el siguiente si es mensual).
     if (op.compromiso_id) {
-      const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null; moneda: Moneda }>(
+      const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null; moneda: Moneda; tipo: 'pago' | 'cobro' }>(
         'SELECT * FROM compromisos WHERE id = ?', [op.compromiso_id]);
       if (c && c.estado === 'pendiente') {
         db.ejecutar("UPDATE compromisos SET estado = 'pagado', operacion_id = ? WHERE id = ?", [operacionId, c.id]);
         const siguiente = siguienteVencimiento(c.vence);
         const yaEsta = db.una("SELECT 1 FROM compromisos WHERE estado = 'pendiente' AND nombre = ? AND vence = ?", [c.nombre, siguiente]);
         if (c.recurrencia === 'mensual' && !yaEsta) {
-          crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguiente, categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono, moneda: c.moneda });
+          crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguiente, categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono, moneda: c.moneda, tipo: c.tipo });
         }
       }
     }
@@ -540,14 +540,17 @@ const esquemaCompromiso = z.object({
   categoriaId: id.nullable().default(null), cuentaPagoId: id.nullable().default(null),
   recurrencia: z.enum(['mensual']).nullable().default(null), icono: z.string().nullable().default(null),
   moneda: z.enum(['ARS', 'USD']).default('ARS'),
+  /** "pago" (vencimiento) o "cobro" (ingreso esperado: un cliente, el sueldo, un alquiler que cobrás). */
+  tipo: z.enum(['pago', 'cobro']).default('pago'),
 });
 
 export function crearCompromiso(db: BaseDatos, datos: z.input<typeof esquemaCompromiso>): string {
   const c = esquemaCompromiso.parse(datos);
+  if (c.tipo === 'cobro' && c.categoriaId && obtenerCuenta(db, c.categoriaId).tipo !== 'ingreso') throw new ErrorContable('Un cobro esperado va con una categoría de ingresos');
   const compromisoId = nuevoId();
   db.transaccion(() => {
-    db.ejecutar('INSERT INTO compromisos(id,nombre,importe,vence,categoria_id,cuenta_pago_id,recurrencia,icono,moneda) VALUES (?,?,?,?,?,?,?,?,?)',
-      [compromisoId, c.nombre, c.importe, c.vence, c.categoriaId, c.cuentaPagoId, c.recurrencia, c.icono, c.moneda]);
+    db.ejecutar('INSERT INTO compromisos(id,nombre,importe,vence,categoria_id,cuenta_pago_id,recurrencia,icono,moneda,tipo) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [compromisoId, c.nombre, c.importe, c.vence, c.categoriaId, c.cuentaPagoId, c.recurrencia, c.icono, c.moneda, c.tipo]);
     auditar(db, 'crear_compromiso', { id: compromisoId, ...c });
   });
   return compromisoId;
@@ -564,25 +567,30 @@ export function borrarCompromiso(db: BaseDatos, compromisoId: string): void {
   });
 }
 
-/** Marca un vencimiento como pagado: registra el gasto y, si es mensual, crea el del mes siguiente. */
+/**
+ * Marca un vencimiento como pagado (registra el gasto) o un cobro esperado como cobrado (registra el ingreso).
+ * Si es mensual, crea el del mes siguiente.
+ */
 export function pagarCompromiso(db: BaseDatos, compromisoId: string, pago: { fecha: FechaISO; cuentaId?: string; importe?: number; cotizacion?: number | null; tipoCotizacion?: TipoCotizacion | null }): string {
-  const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null; moneda: Moneda }>(
+  const c = db.una<{ id: string; nombre: string; importe: number; vence: string; categoria_id: string | null; cuenta_pago_id: string | null; recurrencia: string | null; estado: string; icono: string | null; moneda: Moneda; tipo: 'pago' | 'cobro' }>(
     'SELECT * FROM compromisos WHERE id = ?', [compromisoId]);
   if (!c) throw new ErrorContable('El vencimiento no existe');
-  if (c.estado === 'pagado') throw new ErrorContable('Ese vencimiento ya está pagado');
+  const cobro = c.tipo === 'cobro';
+  if (c.estado === 'pagado') throw new ErrorContable(cobro ? 'Ese cobro ya está registrado' : 'Ese vencimiento ya está pagado');
   const cuentaId = pago.cuentaId ?? c.cuenta_pago_id;
-  if (!cuentaId || !c.categoria_id) throw new ErrorContable('Falta la cuenta de pago o la categoría del vencimiento');
+  if (!cuentaId || !c.categoria_id) throw new ErrorContable(cobro ? 'Falta la cuenta donde cobrás o la categoría del cobro' : 'Falta la cuenta de pago o la categoría del vencimiento');
   const cuentaPago = obtenerCuenta(db, cuentaId);
-  if (cuentaPago.moneda !== c.moneda) throw new ErrorContable(`Ese vencimiento es en ${c.moneda}: pagalo desde una cuenta en ${c.moneda}`);
+  if (cuentaPago.moneda !== c.moneda) throw new ErrorContable(cobro ? `Ese cobro es en ${c.moneda}: registralo en una cuenta en ${c.moneda}` : `Ese vencimiento es en ${c.moneda}: pagalo desde una cuenta en ${c.moneda}`);
   let operacionId = '';
   db.transaccion(() => {
-    operacionId = registrarGasto(db, {
-      fecha: pago.fecha, importe: pago.importe ?? c.importe, categoriaId: c.categoria_id!, cuentaId, descripcion: c.nombre, origen: 'compromiso',
+    const datos = {
+      fecha: pago.fecha, importe: pago.importe ?? c.importe, categoriaId: c.categoria_id!, cuentaId, descripcion: c.nombre, origen: 'compromiso' as const,
       cotizacion: pago.cotizacion, tipoCotizacion: pago.tipoCotizacion,
-    });
+    };
+    operacionId = cobro ? registrarIngreso(db, datos) : registrarGasto(db, datos);
     db.ejecutar("UPDATE compromisos SET estado = 'pagado', operacion_id = ? WHERE id = ?", [operacionId, compromisoId]);
     if (c.recurrencia === 'mensual') {
-      crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguienteVencimiento(c.vence), categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono, moneda: c.moneda });
+      crearCompromiso(db, { nombre: c.nombre, importe: c.importe, vence: siguienteVencimiento(c.vence), categoriaId: c.categoria_id, cuentaPagoId: c.cuenta_pago_id, recurrencia: 'mensual', icono: c.icono, moneda: c.moneda, tipo: c.tipo });
     }
   });
   return operacionId;

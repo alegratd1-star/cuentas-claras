@@ -14,6 +14,7 @@ import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos,
 import { deudaTotal } from '@/core/tarjetas';
 import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
 import { avisos, descartarAviso } from '@/core/avisos';
+import { calendarioDelMes } from '@/core/calendario';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -102,7 +103,7 @@ async function restaurar(bytes: Uint8Array): Promise<boolean> {
 type Item = { id: string; nombre: string; icono: string | null; subtipo: string | null; moneda?: 'ARS' | 'USD' };
 export type CompromisoPendiente = {
   id: string; nombre: string; importe: number; vence: string; icono: string | null;
-  recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null; moneda: 'ARS' | 'USD';
+  recurrencia: string | null; categoria_id: string | null; cuenta_pago_id: string | null; moneda: 'ARS' | 'USD'; tipo: 'pago' | 'cobro';
 };
 
 /*
@@ -213,7 +214,7 @@ const acciones = {
   },
   compromisos(b: BaseDatos) {
     return b.todas<CompromisoPendiente>(
-      "SELECT id, nombre, importe, vence, icono, recurrencia, categoria_id, cuenta_pago_id, moneda FROM compromisos WHERE estado = 'pendiente' ORDER BY vence");
+      "SELECT id, nombre, importe, vence, icono, recurrencia, categoria_id, cuenta_pago_id, moneda, tipo FROM compromisos WHERE estado = 'pendiente' ORDER BY vence");
   },
   altaCuenta(b: BaseDatos, p: { datos: DatosAlta; hoy: FechaISO }) {
     return altaCuenta(b, p.datos, p.hoy);
@@ -247,6 +248,9 @@ const acciones = {
   anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
     anularOperacion(b, p.id, p.motivo ?? '');
     return true;
+  },
+  calendario(b: BaseDatos, p: { anio: number; mes: number; hoy: FechaISO }) {
+    return calendarioDelMes(b, p.anio, p.mes, p.hoy);
   },
   descartarAviso(b: BaseDatos, p: { clave: string; hasta?: FechaISO | null }) {
     descartarAviso(b, p.clave, p.hasta ?? null);
