@@ -14,7 +14,7 @@ export function Tarjeta({ titulo, accion, children }: { titulo?: string; accion?
     <section className="my-3 rounded-[18px] border border-linea bg-superficie p-4 shadow-[0_1px_2px_rgba(20,52,43,.06),0_4px_14px_rgba(20,52,43,.06)]">
       {(titulo || accion) && (
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          {titulo && <h2 className="text-[13px] font-semibold uppercase tracking-wide text-tenue first-letter:uppercase">{titulo}</h2>}
+          {titulo && <h2 className="text-[13px] font-semibold uppercase tracking-normal text-tenue first-letter:uppercase">{titulo}</h2>}
           {accion}
         </div>
       )}

@@ -20,14 +20,15 @@ import { Calendario } from '@/pantallas/Calendario';
 import { Proyeccion } from '@/pantallas/Proyeccion';
 import { Deudas } from '@/pantallas/Deudas';
 import { Patrimonio } from '@/pantallas/Patrimonio';
+import { IconoCuentas, IconoInicio, IconoMas, IconoMovimientos, IconoVencimientos } from '@/ui/iconos';
 
 type Pantalla = 'inicio' | 'movimientos' | 'vencimientos' | 'cuentas' | 'monotributo' | 'asistente' | 'resumen' | 'importar' | 'reglas' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas' | 'patrimonio';
 const TITULOS: Record<Pantalla, string> = { inicio: 'Tu mes', movimientos: 'Movimientos', vencimientos: 'Vencimientos', cuentas: 'Cuentas', monotributo: 'Monotributo', asistente: 'Preguntar', resumen: 'Resumen del mes', importar: 'Importar movimientos', reglas: 'Reglas de categorías', presupuesto: 'Presupuesto', metas: 'Metas de ahorro', calendario: 'Calendario', proyeccion: 'Proyección del saldo', deudas: 'Plan para salir de deudas', patrimonio: 'Patrimonio' };
-const NAV: { p: Pantalla; icono: string; texto: string }[] = [
-  { p: 'inicio', icono: '🏠', texto: 'Inicio' },
-  { p: 'movimientos', icono: '📋', texto: 'Movimientos' },
-  { p: 'vencimientos', icono: '📅', texto: 'Vencimientos' },
-  { p: 'cuentas', icono: '🏦', texto: 'Cuentas' },
+const NAV: { p: Pantalla; Icono: () => React.JSX.Element; texto: string }[] = [
+  { p: 'inicio', Icono: IconoInicio, texto: 'Inicio' },
+  { p: 'movimientos', Icono: IconoMovimientos, texto: 'Movimientos' },
+  { p: 'vencimientos', Icono: IconoVencimientos, texto: 'Vencimientos' },
+  { p: 'cuentas', Icono: IconoCuentas, texto: 'Cuentas' },
 ];
 
 export default function App() {
@@ -158,8 +159,9 @@ export default function App() {
         <nav aria-label="Secciones" className="print:hidden fixed inset-x-0 bottom-0 z-20 mx-auto grid max-w-[420px] grid-cols-5 items-end border-t border-linea bg-superficie px-1 pb-[calc(8px+env(safe-area-inset-bottom))] pt-1.5">
           {NAV.slice(0, 2).map((n) => <BotonNav key={n.p} {...n} activo={pantalla === n.p} alTocar={() => irA(n.p)} />)}
           <div className="flex justify-center">
+            {/* Un poco elevado y con un anillo del color de la barra: destaca sin pesar más que el resto. */}
             <button type="button" aria-label="Registrar un movimiento" onClick={() => setHoja('registrar')}
-              className="-mt-6 grid size-14 place-items-center rounded-2xl bg-tinta text-3xl leading-none text-papel shadow-lg">＋</button>
+              className="-mt-4 grid size-12 place-items-center rounded-2xl bg-tinta text-papel shadow-md ring-4 ring-superficie"><IconoMas /></button>
           </div>
           {NAV.slice(2).map((n) => <BotonNav key={n.p} {...n} activo={pantalla === n.p} alTocar={() => irA(n.p)} />)}
         </nav>
@@ -175,11 +177,11 @@ export default function App() {
   );
 }
 
-function BotonNav({ icono, texto, activo, alTocar }: { icono: string; texto: string; activo: boolean; alTocar: () => void }) {
+function BotonNav({ Icono, texto, activo, alTocar }: { Icono: () => React.JSX.Element; texto: string; activo: boolean; alTocar: () => void }) {
   return (
     <button type="button" onClick={alTocar} aria-current={activo ? 'page' : undefined}
-      className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-[11px] font-semibold ${activo ? 'text-tinta' : 'text-tenue'}`}>
-      <span className={`text-xl leading-none ${activo ? '' : 'opacity-60 grayscale'}`}>{icono}</span>
+      className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold ${activo ? 'text-tinta' : 'text-tenue'}`}>
+      <Icono />
       {texto}
     </button>
   );
