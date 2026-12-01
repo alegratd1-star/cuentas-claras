@@ -7,6 +7,7 @@ import { estadoMetas } from './metas';
 import { aPesos, cotizacionVigente, NOMBRE_DOLAR, TIPOS_DOLAR, tipoPreferido } from './cotizaciones';
 import { aPagarHasta } from './tarjetas';
 import { categoriaDeGastoMencionada, normalizar, type ItemCatalogo } from './texto';
+import { CLAVE_INFLACION, simularCuotas, supuestoVigente } from './conviene';
 
 /*
  * Asistente de consultas sobre TUS datos. Responde con reglas fijas (sin inteligencia artificial ni internet)
@@ -26,6 +27,7 @@ export const PREGUNTAS_SUGERIDAS = [
   '¿Cuánto tengo en dólares?',
   '¿Qué vence esta semana?',
   '¿Cuánto debo de tarjeta?',
+  '¿Me conviene 12 cuotas de 10.000 o 100.000 de contado?',
   '¿Cómo voy con el monotributo?',
 ];
 
@@ -75,6 +77,9 @@ function citasDe(movs: Mov[], max = 8): Cita[] {
 export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respuesta {
   const t = normalizar(pregunta).replace(/[¿?¡!.,]/g, ' ').replace(/\s+/g, ' ');
   const categorias = db.todas<ItemCatalogo>("SELECT id, nombre FROM cuentas WHERE tipo = 'gasto'");
+
+  // A7 · ¿Me conviene en cuotas? Es una cuenta con los números que da la persona (no una recomendación de inversión).
+  if (/cuotas?/.test(t) && /(conviene|contado)/.test(t)) return responderCuotas(db, normalizar(pregunta), hoy);
 
   // Pedidos de consejo o inversión: se filtran ANTES que cualquier otra respuesta.
   if (/(invert|plazo fijo|acciones|cripto|bitcoin|que hago con|conviene (comprar|vender|invertir|pasar)|compro dolar|vendo dolar)/.test(t)) {
@@ -218,4 +223,42 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
 
 
   return { entendida: false, citas: [], respuesta: 'Todavía no sé responder eso. Probá con alguna de estas preguntas:' };
+}
+
+/* ---------- A7 · ¿Me conviene en cuotas? ---------- */
+
+/** "10.000", "10000" o "10.000,50" → centavos. */
+function numero(texto: string): number | null {
+  const limpio = texto.replace(/\./g, '').replace(',', '.');
+  return /^\d+(\.\d{1,2})?$/.test(limpio) ? Math.round(Number(limpio) * 100) : null;
+}
+
+/** Entiende frases como "¿me conviene 12 cuotas de 10.000 o 100.000 de contado?" y usa la inflación que guardaste. */
+function responderCuotas(db: BaseDatos, t: string, hoy: FechaISO): Respuesta {
+  const ayuda = 'Para comparar, decime el precio de contado y las cuotas, por ejemplo: "¿me conviene 12 cuotas de 10.000 o 100.000 de contado?". También podés usar la calculadora en Registrar → En cuotas → "¿Me conviene en cuotas o de contado?".';
+  const mc = t.match(/(\d{1,2})\s*cuotas?\s*(?:de|x|por)?\s*\$?\s*([\d.]+(?:,\d{1,2})?)/);
+  const mk = t.match(/contado\s*(?:de|a|por|en)?\s*\$?\s*([\d.]+(?:,\d{1,2})?)/) ?? t.match(/\$?\s*([\d.]+(?:,\d{1,2})?)\s*(?:de|al|en)\s*contado/);
+  const cuotas = mc ? Number(mc[1]) : null;
+  const importeCuota = mc ? numero(mc[2]) : null;
+  const contado = mk ? numero(mk[1]) : null;
+  const tarjeta = db.una<{ id: string; nombre: string }>("SELECT id, nombre FROM cuentas WHERE subtipo = 'tarjeta' AND archivada = 0 AND moneda = 'ARS' ORDER BY nombre LIMIT 1");
+  if (!cuotas || !importeCuota || !contado || cuotas < 2 || cuotas > 72) return { entendida: true, citas: [], respuesta: ayuda };
+  if (!tarjeta) return { entendida: true, citas: [], respuesta: 'Para simular cuotas necesito una tarjeta de crédito cargada en Cuentas.' };
+  const mi = t.match(/inflacion\s*(?:de|del)?\s*([\d]+(?:[.,]\d{1,2})?)/);
+  const inflacion = mi ? Math.round(Number(mi[1].replace(',', '.')) * 100) : supuestoVigente(db, CLAVE_INFLACION, hoy);
+  const s = simularCuotas(db, { contado, cuotas, importeCuota, tarjetaId: tarjeta.id, fecha: hoy, inflacion }, hoy);
+  const p = (c: number) => (c / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+  const base = `${cuotas} cuotas de ${$(importeCuota)} suman ${$(s.totalCuotas)} contra ${$(contado)} de contado${s.recargo > 0 ? ` (${p(s.recargoPorcentaje * 100)} % más)` : s.recargo < 0 ? ` (${p(-s.recargoPorcentaje * 100)} % menos)` : ', sin interés'}.`;
+  let cierre: string;
+  if (s.valorHoyCuotas !== null) {
+    cierre = s.resultado === 'igual'
+      ? ` Con ${p(s.inflacion!)} % de inflación mensual, en valor de hoy da prácticamente lo mismo.`
+      : ` Con ${p(s.inflacion!)} % de inflación mensual, las cuotas valen hoy ${$(s.valorHoyCuotas)}: ${s.ahorroEnCuotas! > 0 ? `${$(s.ahorroEnCuotas!)} menos` : `${$(-s.ahorroEnCuotas!)} más`} que el contado.`;
+  } else {
+    cierre = s.costoImplicitoMensual !== null
+      ? ` El costo implícito es ${s.costoImplicitoMensual.toLocaleString('es-AR')} % por mes: si esperás más inflación que eso, en valor de hoy las cuotas salen menos. Decime tu estimación (por ejemplo "con inflación de 2,5") o guardala en la calculadora.`
+      : ' Sin recargo, con cualquier inflación mayor a 0 las cuotas valen hoy menos que el contado.';
+  }
+  const citas: Cita[] = s.plan.slice(0, 6).map((c) => ({ texto: `Resumen ${tarjeta.nombre} con la cuota ${c.numero}`, fecha: c.vence, importe: c.resumenDespues }));
+  return { entendida: true, citas, respuesta: `${base}${cierre} Es una cuenta con tus números, no un consejo financiero.` };
 }

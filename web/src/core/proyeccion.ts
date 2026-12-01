@@ -74,7 +74,7 @@ export function guardarUmbralSaldoBajo(db: BaseDatos, centavos: number): void {
 /** Mismo día del mes siguiente, como lo agenda la app al pagar un vencimiento mensual. */
 const siguiente = (f: FechaISO) => { const p = partes(f); return armar(p.anio, p.mes + 1, p.dia); };
 
-export function proyeccionDiaria(db: BaseDatos, hoy: FechaISO, dias: number, opciones: { gastoDiario?: number } = {}): ProyeccionDiaria {
+export function proyeccionDiaria(db: BaseDatos, hoy: FechaISO, dias: number, opciones: { gastoDiario?: number; extras?: { fecha: FechaISO; importe: number; titulo: string; tipo: MovimientoProyectado['tipo'] }[] } = {}): ProyeccionDiaria {
   if (!Number.isInteger(dias) || dias < 1 || dias > 400) throw new ErrorContable('La proyección va de 1 a 400 días');
   const hasta = sumarDias(hoy, dias);
   const porDia = new Map<FechaISO, MovimientoProyectado[]>();
@@ -82,6 +82,8 @@ export function proyeccionDiaria(db: BaseDatos, hoy: FechaISO, dias: number, opc
     const f = fecha < hoy ? hoy : fecha;
     porDia.set(f, [...(porDia.get(f) ?? []), m]);
   };
+  // Movimientos hipotéticos (por ejemplo, simular una compra sin grabarla).
+  for (const e of opciones.extras ?? []) if (e.fecha <= hasta) agregar(e.fecha, { titulo: e.titulo, importe: e.importe, tipo: e.tipo });
 
   // Vencimientos y cobros esperados en pesos, con sus repeticiones mensuales.
   const compromisos = db.todas<{ nombre: string; importe: number; vence: string; recurrencia: string | null; tipo: 'pago' | 'cobro' }>(

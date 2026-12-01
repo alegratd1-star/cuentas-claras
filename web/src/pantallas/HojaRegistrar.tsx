@@ -7,6 +7,7 @@ import { describirComprobante, esNotaDeCredito, leerQRArca, referenciaComprobant
 import { leerQRDeImagen } from '@/lib/qr';
 import { BOTON_2, Botones, CAMPO, Hoja, MensajeError, Selector, useCatalogo } from '@/ui/comunes';
 import { CampoCotizacion, useCotizacion } from '@/ui/dolar';
+import { HojaConviene, OPCIONES_CUOTAS } from './HojaConviene';
 
 /* Dictado: usa el reconocimiento de voz que trae el navegador (Web Speech API). */
 interface Reconocedor {
@@ -93,6 +94,8 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [refQR, setRefQR] = useState('');
   /** Gasto cargado a mano que se parece a uno ya cargado: el aviso y la combinación importe|fecha|cuenta que ya se avisó. */
   const [avisoDup, setAvisoDup] = useState<{ clave: string; texto: string } | null>(null);
+  /** A7: la hoja "¿Me conviene en cuotas?" reemplaza a esta mientras está abierta, sin perder lo escrito. */
+  const [simulando, setSimulando] = useState(false);
   const cot = useCotizacion(fecha, true);
   const fotoQR = useRef<HTMLInputElement>(null);
   const [frase, setFrase] = useState('');
@@ -223,6 +226,16 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
     }
   }
 
+  if (simulando) {
+    const fmt = (c: number) => new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(c / 100);
+    return (
+      <HojaConviene hoy={hoy} tarjetas={catalogo.tarjetas} inicial={{ total: centavos, cuotas: n, tarjetaId: tipo === 'cuotas' ? cta : '' }}
+        alVolver={() => setSimulando(false)}
+        alUsarCuotas={(d) => { setTipo('cuotas'); setImporte(fmt(d.total)); setCuotas(String(d.cuotas)); setCuentaId(d.tarjetaId); setSimulando(false); }}
+        alUsarContado={(c) => { setTipo('gasto'); setImporte(fmt(c)); setCuentaId(''); setSimulando(false); }} />
+    );
+  }
+
   return (
     <Hoja titulo="Registrar" alCerrar={alCerrar} alEnviar={guardar}>
       <EntradaFrase frase={frase} setFrase={setFrase} alInterpretar={aplicarFrase} />
@@ -251,9 +264,12 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
       {tipo === 'cuotas' && (
         <label className="mb-3 block text-sm">Cantidad de cuotas
           <select className={`${CAMPO} mt-1`} value={cuotas} onChange={(e) => setCuotas(e.target.value)}>
-            {[2, 3, 6, 9, 12, 18, 24].map((c) => <option key={c} value={c}>{c} cuotas{centavos && centavos % c === 0 ? ` de ${dinero(centavos / c)}` : ''}</option>)}
+            {OPCIONES_CUOTAS.map((c) => <option key={c} value={c}>{c} cuotas{centavos && centavos % c === 0 ? ` de ${dinero(centavos / c)}` : ''}</option>)}
           </select>
         </label>
+      )}
+      {tipo === 'cuotas' && (
+        <button type="button" onClick={() => setSimulando(true)} className={`${BOTON_2} -mt-1 mb-3 w-full text-sm`}>🤔 ¿Me conviene en cuotas o de contado?</button>
       )}
 
       {tipo !== 'transferencia' && (
