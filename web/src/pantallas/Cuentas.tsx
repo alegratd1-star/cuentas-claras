@@ -200,6 +200,9 @@ function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar, alConciliar }: { 
       {cuenta.subtipo !== 'prestamo' && cuenta.subtipo !== 'deuda' && (
         <button type="button" onClick={alConciliar} className={`${BOTON_2} mb-3 w-full text-sm`}>⚖️ Conciliar con el saldo real</button>
       )}
+      {(cuenta.subtipo === 'tarjeta' || cuenta.subtipo === 'prestamo' || cuenta.subtipo === 'deuda') && (
+        <button type="button" onClick={() => { location.hash = 'deudas'; }} className={`${BOTON_2} mb-3 w-full text-sm`}>📉 Tasa, pago mínimo y plan para salir</button>
+      )}
       <label className="mb-3 block text-sm">Nombre
         <input className={`${CAMPO} mt-1`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
       </label>

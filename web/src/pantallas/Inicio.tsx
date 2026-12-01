@@ -67,7 +67,7 @@ function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: str
   );
 }
 
-export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion') => void }) {
+export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version: number; alCambiar: (texto: string) => void; irA: (p: 'vencimientos' | 'monotributo' | 'asistente' | 'movimientos' | 'presupuesto' | 'metas' | 'calendario' | 'proyeccion' | 'deudas') => void }) {
   const [panel, setPanel] = useState<Panel>();
   useEffect(() => { pedir('panel', { hoy, dias: DIAS_HORIZONTE }).then(setPanel); }, [hoy, version]);
   if (!panel) return <Cargando texto="Abriendo tus datos…" />;
@@ -165,7 +165,7 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
       </Tarjeta>
 
       {panel.tarjetas.deuda > 0 && (
-        <Tarjeta titulo="Tarjetas">
+        <Tarjeta titulo="Tarjetas" accion={<button type="button" onClick={() => irA('deudas')} className="text-sm font-semibold text-positivo">Plan para salir</button>}>
           <div className="flex items-center gap-3">
             <Icono>💳</Icono>
             <div className="flex-1"><p className="font-semibold">Deuda total en tarjetas</p><p className="text-[12.5px] text-tenue">incluye {panel.tarjetas.cuotasFuturas.length} {panel.tarjetas.cuotasFuturas.length === 1 ? 'cuota que todavía no entró' : 'cuotas que todavía no entraron'} en un resumen</p></div>

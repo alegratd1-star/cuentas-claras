@@ -2,7 +2,7 @@ import type { BaseDatos } from './db';
 
 // Importes SIEMPRE en centavos enteros. Convención de signos de la partida doble:
 // débito = positivo, crédito = negativo. La suma de los asientos de cada operación es 0.
-export const VERSION_ESQUEMA = 4;
+export const VERSION_ESQUEMA = 5;
 
 const SQL_V1 = `
 CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
@@ -278,8 +278,13 @@ CREATE TABLE IF NOT EXISTS supuestos (
 );
 `;
 
+/** v5 (A5): cuota fija en pesos de un préstamo o deuda, además del pago mínimo como % del saldo (tarjetas). */
+const SQL_V5 = `
+ALTER TABLE deuda_condiciones ADD COLUMN pago_fijo INTEGER CHECK (pago_fijo IS NULL OR pago_fijo >= 0);
+`;
+
 /** Cada migración se aplica una sola vez y en orden; nunca se borran datos. */
-const MIGRACIONES: [number, string][] = [[1, SQL_V1], [2, SQL_V2], [3, SQL_V3], [4, SQL_V4]];
+const MIGRACIONES: [number, string][] = [[1, SQL_V1], [2, SQL_V2], [3, SQL_V3], [4, SQL_V4], [5, SQL_V5]];
 
 /** Solo para las pruebas: armar una base en una versión vieja y comprobar que migra bien. */
 export const __MIGRACIONES_PARA_PRUEBAS = MIGRACIONES;

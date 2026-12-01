@@ -17,6 +17,7 @@ import { avisos, descartarAviso } from '@/core/avisos';
 import { calendarioDelMes } from '@/core/calendario';
 import { guardarUmbralSaldoBajo, proyeccionDiaria } from '@/core/proyeccion';
 import { CLAVE_INFLACION, guardarSupuesto, simularCuotas, supuestoVigente } from '@/core/conviene';
+import { guardarCondiciones, planDeudas } from '@/core/deudas';
 import { movimientosCSV } from '@/core/exportar';
 import { guardarCategoria, LETRAS, semaforo, type Letra } from '@/core/monotributo';
 import { responder } from '@/core/asistente';
@@ -165,7 +166,7 @@ const MUTANTES = new Set([
   'guardarCategoriaMonotributo', 'marcarRevisada', 'cambiarCategoria', 'importarBase', 'recuperarRespaldo', 'importarFilas',
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
-  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo', 'guardarInflacion',
+  'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo', 'guardarInflacion', 'guardarCondiciones',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -258,6 +259,13 @@ const acciones = {
   },
   anularOperacion(b: BaseDatos, p: { id: string; motivo?: string }) {
     anularOperacion(b, p.id, p.motivo ?? '');
+    return true;
+  },
+  planDeudas(b: BaseDatos, p: { hoy: FechaISO; presupuesto: number; estrategia: 'avalancha' | 'bola' }) {
+    return planDeudas(b, p.hoy, p);
+  },
+  guardarCondiciones(b: BaseDatos, p: Parameters<typeof guardarCondiciones>[1]) {
+    guardarCondiciones(b, p);
     return true;
   },
   simularCuotas(b: BaseDatos, p: { datos: Parameters<typeof simularCuotas>[1]; hoy: FechaISO }) {
