@@ -29,7 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Uso sin conexión: solo en la versión publicada (en desarrollo interferiría con la recarga en caliente). */}
         {process.env.NODE_ENV === 'production' && (
           <Script id="registrar-sw" strategy="afterInteractive">
-            {`if ('serviceWorker' in navigator) { const r = () => navigator.serviceWorker.register('/sw.js').catch(() => {}); document.readyState === 'complete' ? r() : window.addEventListener('load', r); }`}
+            {`if ('serviceWorker' in navigator) { const r = () => navigator.serviceWorker.register('/sw.js').catch(() => {}); if (navigator.serviceWorker.controller) { let listo = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!listo) { listo = true; location.reload(); } }); } document.readyState === 'complete' ? r() : window.addEventListener('load', r); }`}
           </Script>
         )}
       </body>

@@ -31,9 +31,16 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   const [cuotas, setCuotas] = useState(false);
   const [dolar, setDolar] = useState(false);
   const [conciliando, setConciliando] = useState<Cuenta>();
-  const cargar = useCallback(() => pedir('vistaCuentas', { hoy }).then(setDatos), [hoy]);
+  const [falla, setFalla] = useState(false);
+  const cargar = useCallback(() => pedir('vistaCuentas', { hoy }).then((d) => { setDatos(d); setFalla(false); }).catch(() => setFalla(true)), [hoy]);
   useEffect(() => { cargar(); }, [cargar, version]);
 
+  if (!datos && falla) return (
+    <div className="py-10 text-center">
+      <MensajeError texto="No se pudieron mostrar las cuentas. Tus datos siguen guardados en este teléfono." />
+      <button className={BOTON_2} onClick={() => location.reload()}>Recargar la app</button>
+    </div>
+  );
   if (!datos) return <Cargando />;
   const { cuentas, panel } = datos;
   const tarjetas = cuentas.filter((c) => c.subtipo === 'tarjeta');
