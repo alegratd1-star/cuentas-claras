@@ -173,7 +173,7 @@ describe('0.6 · asistente en dólares (H-07)', () => {
     altaCuenta(db, { subtipo: 'efectivo', nombre: 'Dólares', saldo: $(300), moneda: 'USD' }, HOY);
     guardarCotizacion(db, { fecha: HOY, tipo: 'oficial', valor: $(1000) });
     const r = responder(db, '¿Cuánto tengo en dólares?', HOY);
-    expect(r.respuesta).toContain('US$ 300,00');
+    expect(r.respuesta).toContain('US$ 300,00'); // espacio que no se corta
     expect(r.respuesta).toContain('300.000');
     expect(responder(db, '¿me conviene comprar dólares?', HOY).respuesta).toContain('No doy recomendaciones');
   });

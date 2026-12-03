@@ -101,11 +101,12 @@ describe('A7 · ¿me conviene en cuotas?', () => {
 
 describe('A7 · en el asistente', () => {
   it('entiende la pregunta con números y usa la inflación guardada', () => {
+    // Los montos usan un espacio que no se corta (U+00A0) entre el "$" y el número.
     expect(responder(db, '¿Me conviene 12 cuotas de 10.000 o 120.000 de contado?', HOY).respuesta)
-      .toContain('12 cuotas de $ 10.000 suman $ 120.000 contra $ 120.000 de contado, sin interés');
+      .toContain('12 cuotas de $ 10.000 suman $ 120.000 contra $ 120.000 de contado, sin interés');
     guardarSupuesto(db, CLAVE_INFLACION, 300, HOY);
     const r = responder(db, 'me conviene 12 cuotas de 10.000 o contado 120.000', HOY);
-    expect(r.respuesta).toMatch(/Con 3 % de inflación mensual, las cuotas valen hoy \$ [\d.]+: \$ [\d.]+ menos que el contado/);
+    expect(r.respuesta).toMatch(/Con 3 % de inflación mensual, las cuotas valen hoy \$ [\d.]+: \$ [\d.]+ menos que el contado/);
     expect(r.respuesta).toContain('no un consejo financiero');
     expect(r.citas[0]).toMatchObject({ fecha: '2027-01-09', importe: $(10000) });
   });

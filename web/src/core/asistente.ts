@@ -33,7 +33,8 @@ export const PREGUNTAS_SUGERIDAS = [
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const pesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
-const $ = (centavos: number) => pesos.format(centavos / 100).replace(/\s/g, ' ');
+// Espacio que no se corta (U+00A0): un monto nunca queda partido entre dos renglones.
+const $ = (centavos: number) => pesos.format(centavos / 100).replace(/\s/g, ' ');
 const dm = (f: string) => { const [, m, d] = f.split('-'); return `${Number(d)}/${Number(m)}`; };
 
 interface Periodo { desde: FechaISO; hasta: FechaISO; nombre: string }
@@ -104,7 +105,7 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
   if (/\bmetas?\b|ahorr|juntar|objetivo/.test(t)) {
     const metas = estadoMetas(db, hoy);
     if (!metas.length) return { entendida: true, citas: [], respuesta: 'Todavía no tenés metas de ahorro. Creá una desde Inicio → Metas.' };
-    const fmt = (c: number, m: string) => (m === 'USD' ? `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : $(c));
+    const fmt = (c: number, m: string) => (m === 'USD' ? `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : $(c));
     const citas: Cita[] = metas.map((m) => ({ texto: `${m.icono ?? '🎯'} ${m.nombre}: ${m.porcentaje} % · juntaste ${fmt(m.acumulado, m.moneda)} de ${fmt(m.objetivo, m.moneda)}`, fecha: m.fechaObjetivo ?? undefined }));
     const partes = metas.filter((m) => !m.completada).map((m) => `${m.nombre}: te faltan ${fmt(m.falta, m.moneda)}` + (m.aporteMensualNecesario ? ` (unos ${fmt(m.aporteMensualNecesario, m.moneda)} por mes para llegar a tiempo)` : ''));
     return { entendida: true, citas, respuesta: partes.length ? partes.join('. ') + '.' : '¡Completaste todas tus metas!' };
@@ -113,7 +114,7 @@ export function responder(db: BaseDatos, pregunta: string, hoy: FechaISO): Respu
   // Dólares y cotizaciones
   if (/\b(dolar|dolares|usd|u\$s|us\$|cotizacion|cotizaciones|mep|blue)\b/.test(t)) {
     const d = disponibleReal(db, hoy, sumarDias(hoy, 14));
-    const usd = (c: number) => `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const usd = (c: number) => `US$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const tipo = tipoPreferido(db);
     const vigente = cotizacionVigente(db, tipo, hoy);
     const citas: Cita[] = [
