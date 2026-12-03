@@ -74,12 +74,15 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
 
   const d = panel.disponible;
   const maxCat = Math.max(1, ...panel.gastosMes.map((c) => c.total));
-  const aItem = (c: Panel['proximos'][number]) => ({ clave: c.id, icono: c.icono ?? '📅', nombre: c.nombre, detalle: c.recurrencia ? 'Todos los meses' : 'Única vez', vence: c.vence, importe: c.importe });
+  const aItem = (c: Panel['proximos'][number]) => ({ clave: c.id, icono: c.icono ?? '📅', nombre: c.nombre, detalle: c.recurrencia ? 'Todos los meses' : 'Única vez', vence: c.vence, importe: c.importe, moneda: c.moneda });
   const vencimientos = [
     ...d.compromisos.map(aItem),
     ...panel.proximos.filter((c) => !d.compromisos.some((x) => x.id === c.id)).map(aItem),
-    ...d.tarjetas.map((t) => ({ clave: t.tarjetaId, icono: '💳', nombre: `Resumen ${t.nombre}`, detalle: `Cerró el ${diaMes(t.cierre)}`, vence: t.vence, importe: t.importe })),
+    ...d.tarjetas.map((t) => ({ clave: t.tarjetaId, icono: '💳', nombre: `Resumen ${t.nombre}`, detalle: `Cerró el ${diaMes(t.cierre)}`, vence: t.vence, importe: t.importe, moneda: 'ARS' as const })),
   ].sort((a, b) => a.vence.localeCompare(b.vence)).slice(0, 5);
+  // Corte del disponible: lo que vence hasta el horizonte ya está descontado; lo de después, todavía no.
+  const despues = vencimientos.filter((v) => v.vence > d.horizonte);
+  const despuesPesos = despues.filter((v) => v.moneda === 'ARS').reduce((s, v) => s + v.importe, 0);
 
   return (
     <>
@@ -94,6 +97,11 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
           {d.apartadoMetas > 0 && <Fila izq="− Apartado para metas" der={dinero(-d.apartadoMetas)} />}
           <dt className="font-bold text-tinta">Disponible real</dt><dd className="text-right font-bold text-tinta">{dinero(d.disponible)}</dd>
         </dl>
+        {despuesPesos > 0 && (
+          <p className="mt-2 text-[12.5px] text-tenue">
+            {despues.length === 1 ? `${despues[0].nombre} (${diaMes(despues[0].vence)})` : `${despues.length} vencimientos de la lista de abajo`} cae{despues.length === 1 ? '' : 'n'} después del {diaMes(d.horizonte)}: {dinero(despuesPesos)} que todavía no se descuenta{despues.length === 1 ? '' : 'n'}.
+          </p>
+        )}
         {panel.proyeccion.diasRestantes > 0 && (
           <button type="button" onClick={() => irA('proyeccion')} className="mt-3 block w-full rounded-xl bg-suave px-3 py-2 text-left text-[13px] text-tenue">
             📈 Si seguís gastando como hasta ahora (unos {dinero(panel.proyeccion.gastoDiario)} por día de tus cuentas), llegarías a fin de mes con
@@ -155,17 +163,29 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
         ))}
       </nav>
 
-      <Tarjeta titulo="Próximos vencimientos" accion={<span className="flex gap-3"><button type="button" onClick={() => irA('calendario')} className="text-sm font-semibold text-positivo">🗓️ Calendario</button><button type="button" onClick={() => irA('vencimientos')} className="text-sm font-semibold text-positivo">Ver todos</button></span>}>
+      {/* El acceso al calendario está en los atajos de arriba: el encabezado queda en un renglón. */}
+      <Tarjeta titulo="Próximos vencimientos" accion={<button type="button" onClick={() => irA('vencimientos')} className="text-sm font-semibold text-positivo">Ver todos</button>}>
         {vencimientos.length === 0 && <p className="text-sm text-tenue">No tenés vencimientos cargados.</p>}
-        {vencimientos.map((v) => {
+        {vencimientos.map((v, n) => {
           const dias = diasHasta(hoy, v.vence);
+          const fuera = v.vence > d.horizonte;
+          const corte = fuera && (n === 0 || vencimientos[n - 1].vence <= d.horizonte);
           return (
-            <div key={v.clave + v.vence} className="flex items-center gap-3 border-b border-linea py-2.5 last:border-0">
-              <Icono>{v.icono}</Icono>
-              <div className="min-w-0 flex-1"><p className="truncate font-semibold">{v.nombre}</p><p className="text-[12.5px] text-tenue">{v.detalle}</p></div>
-              <div className="text-right">
-                <p className="num font-semibold">{dinero(v.importe)}</p>
-                <span className={`inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${tonoVence(dias)}`}>{textoVence(dias)}</span>
+            <div key={v.clave + v.vence}>
+              {corte && (
+                <p className="flex items-center gap-2 pb-1 pt-3 text-[12px] font-semibold text-tenue">
+                  <span className="h-px flex-1 border-t border-dashed border-linea" aria-hidden />
+                  Después del {diaMes(d.horizonte)} · todavía no se descuenta
+                  <span className="h-px flex-1 border-t border-dashed border-linea" aria-hidden />
+                </p>
+              )}
+              <div className={`flex items-center gap-3 border-b border-linea py-2.5 ${n === vencimientos.length - 1 ? 'border-b-0' : ''}`}>
+                <Icono>{v.icono}</Icono>
+                <div className="min-w-0 flex-1"><p className="truncate font-semibold">{v.nombre}</p><p className="text-[12.5px] text-tenue">{v.detalle}</p></div>
+                <div className="text-right">
+                  <p className={`num font-semibold ${fuera ? 'text-tenue' : ''}`}>{dinero(v.importe, false, v.moneda)}</p>
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${tonoVence(dias)}`}>{textoVence(dias)}</span>
+                </div>
               </div>
             </div>
           );

@@ -181,7 +181,8 @@ function BotonNav({ Icono, texto, activo, alTocar }: { Icono: () => React.JSX.El
   return (
     <button type="button" onClick={alTocar} aria-current={activo ? 'page' : undefined}
       className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold ${activo ? 'text-tinta' : 'text-tenue'}`}>
-      <Icono />
+      {/* La sección activa lleva una píldora suave detrás del ícono: se distingue por algo más que el color. */}
+      <span className={`grid h-7 w-12 place-items-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${activo ? 'bg-suave' : 'bg-transparent'}`}><Icono /></span>
       {texto}
     </button>
   );
