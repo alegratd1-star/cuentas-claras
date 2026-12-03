@@ -14,6 +14,7 @@ import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos,
 import { deudaTotal } from '@/core/tarjetas';
 import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
 import { avisos, descartarAviso } from '@/core/avisos';
+import { posponerRecordatorioCopia, recordatorioCopia, registrarCopiaDescargada } from '@/core/cuidado';
 import { calendarioDelMes } from '@/core/calendario';
 import { guardarUmbralSaldoBajo, proyeccionDiaria } from '@/core/proyeccion';
 import { CLAVE_INFLACION, guardarSupuesto, simularCuotas, supuestoVigente } from '@/core/conviene';
@@ -200,6 +201,7 @@ const acciones = {
       presupuesto: estadoPresupuesto(b, mesDe(p.hoy)),
       metas: estadoMetas(b, p.hoy),
       avisos: avisos(b, p.hoy),
+      copia: recordatorioCopia(b, p.hoy),
       saldoBajo: (({ primerDiaBajo, umbral, gastoDiario }) => ({ primerDiaBajo, umbral, gastoDiario }))(proyeccionDiaria(b, p.hoy, DIAS_ALERTA)),
     };
   },
@@ -488,6 +490,15 @@ const acciones = {
   },
   exportarBase() {
     return pool!.exportFile(ARCHIVO);
+  },
+  /** La pantalla avisa que la copia se descargó: el recordatorio de Inicio se reinicia. */
+  copiaDescargada(b: BaseDatos, p: { hoy: FechaISO }) {
+    registrarCopiaDescargada(b, p.hoy);
+    return true;
+  },
+  posponerCopia(b: BaseDatos, p: { hoy: FechaISO }) {
+    posponerRecordatorioCopia(b, p.hoy);
+    return true;
   },
 };
 

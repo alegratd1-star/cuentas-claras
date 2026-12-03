@@ -6,11 +6,63 @@ import type { Acciones } from '@/worker/base.worker';
 import { Cargando, Fila, Icono, Tarjeta, textoVence, tonoVence } from '@/ui/comunes';
 import { COLOR_SEMAFORO } from './Monotributo';
 import { colorUso } from './Presupuesto';
+import { HojaInstalar } from './HojaInstalar';
+import { alCambiarInstalable, descargarCopia, invitarAInstalar, plataforma, posponerInvitacionInstalar, puedeInstalarConBoton } from '@/lib/cuidado';
 
 type Panel = ReturnType<Acciones['panel']>;
 export const DIAS_HORIZONTE = 14;
 
 type Aviso = Panel['avisos'][number];
+
+/**
+ * Etapa 2 del lanzamiento: recordar la copia de seguridad y, si no hay nada que recordar, invitar a instalar la app.
+ * Se muestra una sola tarjeta por vez para no llenar Inicio de carteles.
+ */
+function CuidarDatos({ hoy, copia, alCambiar }: { hoy: string; copia: Panel['copia']; alCambiar: (texto: string) => void }) {
+  const [invitar, setInvitar] = useState(false);
+  const [verInstalar, setVerInstalar] = useState(false);
+  useEffect(() => {
+    const revisar = () => setInvitar(invitarAInstalar() && (plataforma() !== 'otro' || puedeInstalarConBoton()));
+    revisar();
+    return alCambiarInstalable(revisar);
+  }, []);
+
+  if (copia) {
+    const cuando = copia.ultima ? `La última es del ${diaMes(copia.ultima)}` : 'Todavía no descargaste ninguna';
+    return (
+      <section className="my-3 rounded-[18px] border border-linea bg-superficie p-4">
+        <p className="text-sm font-semibold text-tinta">💾 Guardá una copia de tus datos</p>
+        <p className="mt-1 text-sm text-tenue">
+          {cuando}, y cargaste {copia.movimientos} {copia.movimientos === 1 ? 'movimiento' : 'movimientos'} desde entonces.
+          Tus datos están solo en este teléfono: si se borran o lo cambiás, la copia es lo único que los recupera. Guardala en un lugar privado.
+        </p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="min-h-11 flex-1 rounded-xl bg-tinta px-4 text-sm font-semibold text-papel"
+            onClick={async () => { await descargarCopia(hoy); alCambiar('Copia de seguridad descargada'); }}>Descargar copia</button>
+          <button type="button" className="min-h-11 rounded-xl border border-linea bg-superficie px-4 text-sm font-semibold"
+            onClick={async () => { await pedir('posponerCopia', { hoy }); alCambiar('Te lo recordamos en una semana'); }}>Más tarde</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!invitar) return null;
+  return (
+    <>
+      <section className="my-3 flex items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3">
+        <span className="text-lg" aria-hidden>📲</span>
+        <button type="button" onClick={() => setVerInstalar(true)} className="flex-1 text-left text-sm">
+          <span className="font-semibold text-tinta">Instalala en tu teléfono</span>
+          <span className="block text-tenue">Se abre desde su ícono y cuida mejor tus datos.</span>
+        </button>
+        <button type="button" aria-label="Ocultar por ahora" className="grid size-11 place-items-center text-tenue"
+          onClick={() => { posponerInvitacionInstalar(); setInvitar(false); }}>✕</button>
+      </section>
+      {verInstalar && <HojaInstalar alCerrar={() => setVerInstalar(false)} />}
+    </>
+  );
+}
+
 
 /** Tarjeta de avisos (A3): solo informa. Un duplicado se resuelve anulando uno (va a la papelera) o descartando el aviso. */
 function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: string) => void }) {
@@ -149,6 +201,8 @@ export function Inicio({ hoy, version, irA, alCambiar }: { hoy: string; version:
       )}
 
       <Avisos avisos={panel.avisos} alCambiar={alCambiar} />
+
+      <CuidarDatos hoy={hoy} copia={panel.copia} alCambiar={alCambiar} />
 
       <button type="button" onClick={() => irA('asistente')}
         className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left text-tenue">

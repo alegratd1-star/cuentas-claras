@@ -5,6 +5,8 @@ import { aCentavos, diaMes, dinero, dineroExacto } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta } from '@/ui/comunes';
 import { HojaCotizaciones } from './HojaCotizaciones';
+import { HojaInstalar } from './HojaInstalar';
+import { almacenamientoPersistente, descargar, descargarCopia, estaInstalada } from '@/lib/cuidado';
 
 type Datos = ReturnType<Acciones['cuentas']>;
 type Cuenta = Datos['activas'][number];
@@ -296,6 +298,10 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
   const [periodo, setPeriodo] = useState<'mes' | 'anio' | 'todo'>('mes');
   const [error, setError] = useState('');
   const archivo = useRef<HTMLInputElement>(null);
+  const [protegido, setProtegido] = useState<boolean | null>(null);
+  const [instalada, setInstalada] = useState(true);
+  const [verInstalar, setVerInstalar] = useState(false);
+  useEffect(() => { almacenamientoPersistente().then(setProtegido); setInstalada(estaInstalada()); }, []);
 
   async function exportar() {
     const desde = periodo === 'mes' ? hoy.slice(0, 8) + '01' : periodo === 'anio' ? hoy.slice(0, 5) + '01-01' : '1900-01-01';
@@ -304,8 +310,7 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
   }
 
   async function copia() {
-    const bytes = await pedir('exportarBase');
-    descargar(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/x-sqlite3' }), `cuentas-claras-copia-${hoy}.sqlite3`);
+    await descargarCopia(hoy);
     alCambiar('Copia de seguridad descargada');
   }
 
@@ -321,6 +326,16 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
   return (
     <Tarjeta titulo="Tus datos">
       <p className="text-sm text-tenue">Todo se guarda solo en este dispositivo. Si borrás los datos del navegador o cambiás de teléfono, se pierden: descargá una copia de seguridad de vez en cuando.</p>
+      {protegido !== null && (
+        <p className={`mt-2 text-xs ${protegido ? 'text-positivo' : 'text-tenue'}`}>
+          {protegido ? '✓ Este navegador marcó tus datos como protegidos: no los borra solo si falta espacio.' : 'El navegador todavía no protege tus datos: podría borrarlos solo si el teléfono se queda sin espacio.'}
+          {!instalada && <>{' '}<button type="button" onClick={() => setVerInstalar(true)} className="font-semibold text-positivo underline">Instalala para cuidarlos mejor</button></>}
+        </p>
+      )}
+      {protegido === null && !instalada && (
+        <button type="button" onClick={() => setVerInstalar(true)} className="mt-2 text-xs font-semibold text-positivo underline">📲 Cómo instalarla en tu teléfono</button>
+      )}
+      {verInstalar && <HojaInstalar alCerrar={() => setVerInstalar(false)} />}
 
       <div className="mt-3 flex gap-2">
         <select aria-label="Período a exportar" className={`${CAMPO} flex-1 py-2 text-sm`} value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)}>
@@ -349,10 +364,3 @@ function TusDatos({ hoy, alCambiar, alReiniciar }: { hoy: string; alCambiar: (t:
   );
 }
 
-function descargar(blob: Blob, nombre: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = nombre;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}

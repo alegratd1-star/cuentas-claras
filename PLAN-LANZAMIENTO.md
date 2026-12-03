@@ -44,10 +44,12 @@ El riesgo principal de una app local: si alguien borra los datos del navegador, 
 
 | # | Tarea | Quién | Estado |
 |---|---|---|---|
-| 2.1 | Pedir al navegador almacenamiento persistente, para que no borre los datos solo cuando falta espacio | Claude | ⬜ |
-| 2.2 | Recordar cada tanto que conviene descargar una copia de seguridad (el botón ya existe en Cuentas) | Claude | ⬜ |
-| 2.3 | Explicar en la app por qué conviene instalarla en la pantalla de inicio, con los pasos para Android y para iPhone | Claude | ⬜ |
-| 2.4 | Verificar en la documentación vigente de Apple cuándo Safari borra los datos de sitios no instalados, y ajustar los textos según eso | Claude | ⬜ |
+| 2.1 | Pedir al navegador almacenamiento persistente, para que no borre los datos solo cuando falta espacio. El pedido ya se hacía al abrir; ahora Cuentas → Tus datos muestra si el navegador lo concedió | Claude | ✅ |
+| 2.2 | Recordar en Inicio que conviene descargar una copia: a los 7 días de lo primero cargado si nunca se descargó una, y después cada 30 días si se cargó algo nuevo. "Más tarde" lo pospone una semana | Claude | ✅ |
+| 2.3 | Explicar en la app por qué conviene instalarla en la pantalla de inicio, con los pasos para Android y para iPhone. Invitación en Inicio (se oculta 14 días con ✕) y enlace en Cuentas; en Chrome, botón "Instalar ahora" | Claude | ✅ |
+| 2.4 | Verificar en la documentación vigente de Apple cuándo Safari borra los datos de sitios no instalados, y ajustar los textos según eso | Claude | ✅ |
+> **Qué dicen las fuentes (revisado el 3/12/2026):** Safari borra el almacenamiento creado por el sitio (IndexedDB, localStorage, caché) después de 7 días de uso del navegador sin que la persona toque el sitio; las apps agregadas a la pantalla de inicio quedan exceptuadas (webkit.org/tracking-prevention). Safari 17 o posterior concede el almacenamiento persistente sobre todo a las apps abiertas desde la pantalla de inicio, y Chrome lo concede sin preguntar según el uso, por ejemplo si está instalada (webkit.org/blog/14403, web.dev/articles/persistent-storage). Ninguna fuente nombra explícitamente el sistema de archivos privado (OPFS) que usa la app, así que se asume que corre la misma suerte: por eso la recomendación es instalarla y descargar copias.
+
 | 2.5 | Probar restaurar una copia en otro teléfono (cambio de celular) | Vos + Claude | ⬜ |
 
 ---
