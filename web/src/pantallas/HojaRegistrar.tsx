@@ -94,6 +94,8 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   const [refQR, setRefQR] = useState('');
   /** Gasto cargado a mano que se parece a uno ya cargado: el aviso y la combinación importe|fecha|cuenta que ya se avisó. */
   const [avisoDup, setAvisoDup] = useState<{ clave: string; texto: string } | null>(null);
+  // Un gasto o ingreso que completa otro ya cargado en otra cuenta propia: probablemente es una transferencia.
+  const [avisoTra, setAvisoTra] = useState<{ clave: string; id: string; cuenta: string; fecha: string; descripcion: string } | null>(null);
   /** A7: la hoja "¿Me conviene en cuotas?" reemplaza a esta mientras está abierta, sin perder lo escrito. */
   const [simulando, setSimulando] = useState(false);
   const cot = useCotizacion(fecha, true);
@@ -181,6 +183,8 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
   // Solo se guarda la referencia si el formulario sigue viniendo del QR.
   const conRef = origen === 'qr' && refQR ? { ref: { tipo: 'qr' as const, valor: refQR } } : {};
 
+  const traVigente = !!avisoTra && avisoTra.clave === `${tipo}|${centavos}|${fecha}|${cta}`;
+
   async function guardar() {
     setError('');
     if (!centavos) { setError('Escribí un importe válido, por ejemplo 18.900'); return; }
@@ -200,6 +204,13 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
             setGuardando(false);
             return;
           }
+        }
+      }
+      if ((tipo === 'gasto' || tipo === 'ingreso') && origen !== 'qr') {
+        const claveTra = `${tipo}|${centavos}|${fecha}|${cta}`;
+        if (avisoTra?.clave !== claveTra) {
+          const c = await pedir('posibleTransferencia', { tipo, cuentaId: cta, importe: centavos, fecha });
+          if (c) { setAvisoTra({ clave: claveTra, ...c }); setGuardando(false); return; }
         }
       }
       if (tipo === 'gasto') {
@@ -303,7 +314,20 @@ export function HojaRegistrar({ hoy, alCerrar, alGuardar }: { hoy: string; alCer
       {avisoDup && tipo === 'gasto' && avisoDup.clave === `${centavos}|${fecha}|${cta}` && (
         <p className="mb-3 rounded-xl border border-atencion bg-atencion-suave px-3 py-2 text-sm text-atencion">🔁 {avisoDup.texto}</p>
       )}
-      <Botones guardando={guardando} alCancelar={alCerrar} texto={avisoDup && tipo === 'gasto' && avisoDup.clave === `${centavos}|${fecha}|${cta}` ? 'Guardar igual' : 'Guardar'} />
+      {traVigente && avisoTra && (
+        <div className="mb-3 rounded-xl border border-atencion bg-atencion-suave px-3 py-2 text-sm text-atencion">
+          <p>🔄 En {avisoTra.cuenta} ya cargaste {tipo === 'gasto' ? 'un ingreso' : 'un gasto'} igual el {avisoTra.fecha.slice(8)}/{avisoTra.fecha.slice(5, 7)} (“{avisoTra.descripcion || 'sin detalle'}”). Si pasaste plata entre tus cuentas, guardalo como transferencia: no cuenta como gasto ni ingreso. Si es otro movimiento, tocá Guardar igual.</p>
+          <button type="button" disabled={guardando} className="mt-2 min-h-9 rounded-lg bg-tinta px-3 text-[13px] font-semibold text-papel disabled:opacity-60"
+            onClick={async () => {
+              setError(''); setGuardando(true);
+              try {
+                await pedir('transferenciaConContraparte', { contraparteId: avisoTra.id, tipo: tipo as 'gasto' | 'ingreso', cuentaId: cta, importe: centavos!, fecha, descripcion });
+                alGuardar('Guardado como transferencia entre cuentas');
+              } catch (err) { setError((err as Error).message); setGuardando(false); }
+            }}>Guardar como transferencia</button>
+        </div>
+      )}
+      <Botones guardando={guardando} alCancelar={alCerrar} texto={(avisoDup && tipo === 'gasto' && avisoDup.clave === `${centavos}|${fecha}|${cta}`) || traVigente ? 'Guardar igual' : 'Guardar'} />
     </Hoja>
   );
 }

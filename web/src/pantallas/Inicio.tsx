@@ -95,6 +95,17 @@ function Avisos({ avisos, alCambiar }: { avisos: Aviso[]; alCambiar: (texto: str
               </div>
             </>
           )}
+          {a.tipo === 'transferencia' && (
+            <>
+              <p className="text-sm"><b>🔄 ¿Es una transferencia entre tus cuentas?</b> Salieron {dinero(a.importe, false, a.moneda)} de {a.salida.cuenta} el {diaMes(a.salida.fecha)} (gasto en {a.salida.categoria}) y entraron en {a.entrada.cuenta} el {diaMes(a.entrada.fecha)} (ingreso en {a.entrada.categoria}).</p>
+              <p className="mt-0.5 text-[12.5px] text-tenue">Si pasaste plata de una cuenta a otra, no es gasto ni ingreso. Al unirlos, los saldos quedan iguales y los dos movimientos van a la papelera (se pueden restaurar).</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={!!ocupado} className={`${chico} bg-tinta text-papel`}
+                  onClick={() => hacer(a.clave, () => pedir('unirTransferencia', { gastoId: a.salida.id, ingresoId: a.entrada.id }), 'Unidos en una transferencia entre cuentas')}>Unir como transferencia</button>
+                <button type="button" disabled={!!ocupado} className={`${chico} border border-linea`} onClick={() => descartar(a, 'Listo, quedan como gasto e ingreso')}>Son movimientos distintos</button>
+              </div>
+            </>
+          )}
           {a.tipo === 'aumento' && (
             <>
               <p className="text-sm"><b>📈 {a.nombre} subió {a.porcentaje} %</b>: pagaste {dinero(a.ahora, false, a.moneda)} el {diaMes(a.movimiento.fecha)}; antes solía ser {dinero(a.antes, false, a.moneda)}.</p>

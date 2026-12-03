@@ -4,11 +4,12 @@ import { pedir } from '@/lib/base';
 import { aCentavos } from '@/lib/formato';
 import { Botones, CAMPO, Hoja, MensajeError } from '@/ui/comunes';
 
-type Subtipo = 'banco' | 'billetera' | 'efectivo' | 'tarjeta' | 'prestamo';
+type Subtipo = 'banco' | 'billetera' | 'efectivo' | 'inversion' | 'tarjeta' | 'prestamo';
 const TIPOS: { subtipo: Subtipo; icono: string; texto: string; ejemplo: string }[] = [
   { subtipo: 'banco', icono: '🏦', texto: 'Banco', ejemplo: 'Ej.: Banco Nación' },
   { subtipo: 'billetera', icono: '📱', texto: 'Billetera', ejemplo: 'Ej.: Mercado Pago' },
   { subtipo: 'efectivo', icono: '💵', texto: 'Efectivo', ejemplo: 'Ej.: Efectivo' },
+  { subtipo: 'inversion', icono: '📈', texto: 'Inversión', ejemplo: 'Ej.: Plazo fijo Galicia' },
   { subtipo: 'tarjeta', icono: '💳', texto: 'Tarjeta', ejemplo: 'Ej.: Visa Galicia' },
   { subtipo: 'prestamo', icono: '🤝', texto: 'Préstamo', ejemplo: 'Ej.: Préstamo personal' },
 ];
@@ -19,6 +20,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
   const [nombre, setNombre] = useState('');
   const [saldo, setSaldo] = useState('');
   const [moneda, setMoneda] = useState<'ARS' | 'USD'>('ARS');
+  const [tipoCuenta, setTipoCuenta] = useState<'caja_ahorro' | 'cuenta_corriente' | null>(null);
   const [cierre, setCierre] = useState('');
   const [vence, setVence] = useState('');
   const [resumen, setResumen] = useState('');
@@ -38,7 +40,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
     try {
       const datos = subtipo === 'tarjeta'
         ? { subtipo, nombre, cierreDia: Number(cierre) || 0, vencimientoDia: Number(vence) || 0, saldoResumen: montos[0]!, consumosDesdeCierre: montos[1]! }
-        : subtipo === 'prestamo' ? { subtipo, nombre, saldo: montos[0]! } : { subtipo, nombre, saldo: montos[0]!, moneda };
+        : subtipo === 'prestamo' ? { subtipo, nombre, saldo: montos[0]! } : { subtipo, nombre, saldo: montos[0]!, moneda, tipoCuenta: subtipo === 'banco' ? tipoCuenta : null };
       await pedir('altaCuenta', { datos, hoy });
       alGuardar(`${tipo.icono} ${nombre.trim()} agregada`);
     } catch (err) {
@@ -49,7 +51,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
 
   return (
     <Hoja titulo="Agregar cuenta" alCerrar={alCerrar} alEnviar={guardar}>
-      <div className="mb-4 grid grid-cols-5 gap-1.5">
+      <div className="mb-4 grid grid-cols-3 gap-1.5">
         {TIPOS.map((t) => (
           <button key={t.subtipo} type="button" aria-pressed={subtipo === t.subtipo} onClick={() => { setSubtipo(t.subtipo); setError(''); }}
             className={`flex min-h-16 flex-col items-center justify-center rounded-xl border text-[11.5px] font-semibold ${subtipo === t.subtipo ? 'border-tinta bg-suave text-tinta' : 'border-linea bg-superficie text-tenue'}`}>
@@ -69,6 +71,18 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
               className={`min-h-10 rounded-lg font-semibold ${moneda === m ? 'bg-superficie text-tinta shadow-sm' : 'text-tenue'}`}>{t}</button>
           ))}
         </div>
+      )}
+
+      {subtipo === 'banco' && (
+        <div role="radiogroup" aria-label="Tipo de cuenta" className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-suave p-1 text-[13px]">
+          {([[null, 'No sé / otra'], ['caja_ahorro', 'Caja de ahorro'], ['cuenta_corriente', 'Cuenta corriente']] as const).map(([t, texto]) => (
+            <button key={texto} type="button" role="radio" aria-checked={tipoCuenta === t} onClick={() => setTipoCuenta(t)}
+              className={`min-h-10 rounded-lg font-semibold ${tipoCuenta === t ? 'bg-superficie text-tinta shadow-sm' : 'text-tenue'}`}>{texto}</button>
+          ))}
+        </div>
+      )}
+      {subtipo === 'inversion' && (
+        <p className="mb-3 text-xs text-tenue">Plazo fijo, fondo común o cuenta comitente. Suma a tus ahorros y a tu patrimonio, pero no a la plata disponible. Para poner o sacar plata usá Registrar → Entre cuentas; los intereses, como ingreso.</p>
       )}
 
       {subtipo !== 'tarjeta' ? (
@@ -92,7 +106,7 @@ export function HojaCuenta({ hoy, alCerrar, alGuardar }: { hoy: string; alCerrar
           <label className="mb-3 block text-sm">Compras hechas después del cierre <span className="text-tenue">(opcional)</span>
             <input className={`${CAMPO} num mt-1`} inputMode="decimal" placeholder="$ 0" value={consumos} onChange={(e) => setConsumos(e.target.value)} />
           </label>
-          <p className="mb-3 text-xs text-tenue">Las cuotas que ya venías pagando de compras anteriores todavía no se pueden cargar: llega en un próximo paso. Las compras en cuotas nuevas sí, desde Registrar → En cuotas.</p>
+          <p className="mb-3 text-xs text-tenue">Las cuotas que ya venías pagando de compras anteriores las cargás después, en Cuentas → Tarjetas. Las compras en cuotas nuevas, desde Registrar → En cuotas.</p>
         </>
       )}
 

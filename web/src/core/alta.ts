@@ -9,16 +9,22 @@ import { cierreDelMes } from './tarjetas';
  * Nunca se piden claves, usuarios de home banking ni números de tarjeta: solo un nombre y montos.
  */
 
-const ICONOS: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', prestamo: '🤝' };
+const ICONOS: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', inversion: '📈', tarjeta: '💳', prestamo: '🤝' };
+
+/** En una cuenta de banco: caja de ahorro o cuenta corriente. Solo informativo (no cambia ningún cálculo). */
+export type TipoCuentaBanco = 'caja_ahorro' | 'cuenta_corriente';
+export const NOMBRE_TIPO_CUENTA: Record<TipoCuentaBanco, string> = { caja_ahorro: 'Caja de ahorro', cuenta_corriente: 'Cuenta corriente' };
 const centavosOpc = z.number().int().min(0, 'El importe no puede ser negativo').default(0);
 
 const esquemaAlta = z.discriminatedUnion('subtipo', [
   z.object({
-    subtipo: z.enum(['banco', 'billetera', 'efectivo']),
+    /** inversion: plazo fijo, fondo común o cuenta comitente. Suma al patrimonio, pero no al disponible. */
+    subtipo: z.enum(['banco', 'billetera', 'efectivo', 'inversion']),
     nombre: z.string().trim().min(1, 'Poné un nombre, por ejemplo "Banco Nación"'),
     saldo: centavosOpc,
     /** Cuentas y billeteras pueden ser en pesos o en dólares; el saldo va en esa moneda. */
     moneda: z.enum(['ARS', 'USD']).default('ARS'),
+    tipoCuenta: z.enum(['caja_ahorro', 'cuenta_corriente']).nullable().default(null),
   }),
   z.object({
     subtipo: z.literal('prestamo'),
@@ -75,10 +81,19 @@ export function altaCuenta(db: BaseDatos, datos: DatosAlta, hoy: FechaISO): stri
       if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });
     } else {
       id = crearCuenta(db, { nombre: d.nombre, tipo: 'activo', subtipo: d.subtipo, moneda: d.moneda, icono: d.moneda === 'USD' ? '💵' : ICONOS[d.subtipo] });
+      if (d.subtipo === 'banco' && d.tipoCuenta) db.ejecutar('UPDATE cuentas SET tipo_cuenta = ? WHERE id = ?', [d.tipoCuenta, id]);
       if (d.saldo > 0) registrarSaldoInicial(db, { cuentaId: id, importe: d.saldo, fecha: hoy });
     }
   });
   return id;
+}
+
+/** Cambia (o quita) si una cuenta de banco es caja de ahorro o cuenta corriente. */
+export function guardarTipoCuenta(db: BaseDatos, cuentaId: string, tipo: TipoCuentaBanco | null): void {
+  const c = db.una<{ subtipo: string | null }>("SELECT subtipo FROM cuentas WHERE id = ?", [cuentaId]);
+  if (!c) throw new Error('No existe esa cuenta');
+  if (c.subtipo !== 'banco') throw new Error('Solo las cuentas de banco tienen caja de ahorro o cuenta corriente');
+  db.ejecutar('UPDATE cuentas SET tipo_cuenta = ? WHERE id = ?', [tipo, cuentaId]);
 }
 
 const esquemaCuotasEnCurso = z.object({

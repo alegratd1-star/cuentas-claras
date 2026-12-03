@@ -9,11 +9,12 @@ import {
   anularOperacion, archivarCuenta, borrarCompromiso, cambiarCategoria, comprobanteYaCargado, crearCompromiso, editarCuenta, ErrorContable, marcarRevisada, pagarCompromiso, papelera, paraRevisar,
   restaurarOperacion, vencimientosQueUsan, registrarCompraEnCuotas, dividirMovimiento, repartoActual, registrarGasto, registrarIngreso, registrarTransferencia,
 } from '@/core/libro';
-import { altaCuenta, cargarCuotasEnCurso, reiniciar, type DatosAlta } from '@/core/alta';
+import { altaCuenta, cargarCuotasEnCurso, guardarTipoCuenta, reiniciar, type DatosAlta } from '@/core/alta';
 import { compromisosPendientes, disponibleReal, gastosPorCategoria, movimientos, proyeccionCierre, resumenMes, resumenTarjetas, saldosPorCuenta } from '@/core/panel';
-import { deudaTotal } from '@/core/tarjetas';
-import { conciliaciones, conciliarSaldo, saldoAl, ultimasConciliaciones } from '@/core/conciliacion';
+import { conciliaciones, conciliarSaldo, saldoAl } from '@/core/conciliacion';
 import { avisos, descartarAviso } from '@/core/avisos';
+import { historialCuenta, vistaCuentas } from '@/core/cuentas-vista';
+import { posibleTransferencia, transferenciaConContraparte, unirComoTransferencia } from '@/core/transferencias';
 import { posponerRecordatorioCopia, recordatorioCopia, registrarCopiaDescargada } from '@/core/cuidado';
 import { calendarioDelMes } from '@/core/calendario';
 import { guardarUmbralSaldoBajo, proyeccionDiaria } from '@/core/proyeccion';
@@ -169,6 +170,7 @@ const MUTANTES = new Set([
   'guardarCotizacion', 'borrarCotizacion', 'guardarTipoPreferido',
   'guardarRegla', 'editarRegla', 'borrarRegla', 'aplicarReglaAAnteriores', 'confirmarRecurrente', 'descartarRecurrente', 'guardarPresupuesto', 'quitarPresupuesto', 'crearMeta', 'editarMeta', 'archivarMeta', 'aportar',
   'restaurarOperacion', 'dividirMovimiento', 'conciliarSaldo', 'descartarAviso', 'guardarUmbralSaldoBajo', 'guardarInflacion', 'guardarCondiciones', 'crearActivo', 'valuarActivo', 'darDeBajaActivo',
+  'guardarTipoCuenta', 'transferenciaConContraparte', 'unirTransferencia',
 ]);
 
 /** Equivalente informativo de los dólares, con la cotización preferida vigente hoy (nunca entra al disponible). */
@@ -217,12 +219,27 @@ const acciones = {
     };
   },
   /** Saldos de cada cuenta; en tarjetas, la deuda total (con cuotas futuras). Incluye las archivadas. */
-  cuentas(b: BaseDatos, p: { hoy: FechaISO }) {
-    const conciliadas = ultimasConciliaciones(b);
-    const activas = saldosPorCuenta(b, p.hoy).map((c) => ({ ...c, saldo: c.subtipo === 'tarjeta' ? deudaTotal(b, c.id) : c.saldo, conciliadaAl: conciliadas[c.id] ?? null }));
+  /** Cuentas como tarjetas, con el panel consolidado (pesos y dólares por separado). */
+  vistaCuentas(b: BaseDatos, p: { hoy: FechaISO }) {
     const archivadas = b.todas<{ id: string; nombre: string; subtipo: string | null; icono: string | null }>(
       "SELECT id, nombre, subtipo, icono FROM cuentas WHERE tipo IN ('activo','pasivo') AND archivada = 1 ORDER BY nombre");
-    return { activas, archivadas };
+    return { ...vistaCuentas(b, p.hoy), archivadas };
+  },
+  historialCuenta(b: BaseDatos, p: { cuentaId: string; hoy: FechaISO }) {
+    return historialCuenta(b, p.cuentaId, p.hoy);
+  },
+  guardarTipoCuenta(b: BaseDatos, p: { id: string; tipo: 'caja_ahorro' | 'cuenta_corriente' | null }) {
+    guardarTipoCuenta(b, p.id, p.tipo);
+    return true;
+  },
+  posibleTransferencia(b: BaseDatos, p: { tipo: 'gasto' | 'ingreso'; cuentaId: string; importe: number; fecha: FechaISO }) {
+    return posibleTransferencia(b, p);
+  },
+  transferenciaConContraparte(b: BaseDatos, p: { contraparteId: string; tipo: 'gasto' | 'ingreso'; cuentaId: string; importe: number; fecha: FechaISO; descripcion?: string }) {
+    return transferenciaConContraparte(b, p.contraparteId, p);
+  },
+  unirTransferencia(b: BaseDatos, p: { gastoId: string; ingresoId: string }) {
+    return unirComoTransferencia(b, p.gastoId, p.ingresoId);
   },
   movimientos(b: BaseDatos, p: { limite?: number }) {
     return movimientos(b, p?.limite ?? 200);

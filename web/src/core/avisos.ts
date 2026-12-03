@@ -4,6 +4,7 @@ import { auditar, ErrorContable, type Moneda } from './libro';
 import { frecuenciaDe, mediana, VARIACION_MAXIMA } from './recurrentes';
 import { claveComercio } from './reglas';
 import { normalizar } from './texto';
+import { transferenciasPartidas, type TransferenciaPartida } from './transferencias';
 
 /*
  * A3 · Avisos: aumentos de servicios, cargos inusuales y posibles duplicados.
@@ -33,6 +34,7 @@ export interface Referencia { id: string; fecha: FechaISO; descripcion: string }
 export type Aviso =
   | { tipo: 'duplicado'; clave: string; cuenta: string; moneda: Moneda; importe: number; primero: Referencia; segundo: Referencia }
   | { tipo: 'aumento'; clave: string; nombre: string; cuenta: string; moneda: Moneda; antes: number; ahora: number; porcentaje: number; movimiento: Referencia; pagosAnteriores: number }
+  | ({ tipo: 'transferencia' } & TransferenciaPartida)
   | { tipo: 'inusual'; clave: string; categoria: string; icono: string | null; moneda: Moneda; importe: number; promedio: number; veces: number; movimiento: Referencia };
 
 const dias = (a: FechaISO, b: FechaISO) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
@@ -136,19 +138,22 @@ export function avisos(db: BaseDatos, hoy: FechaISO): Aviso[] {
   const descartados = new Set(db.todas<{ clave: string }>('SELECT clave FROM avisos_descartados WHERE hasta IS NULL OR hasta >= ?', [hoy]).map((d) => d.clave));
   // Un año de historia alcanza para los pagos mensuales; los anuales necesitan dos.
   const lista = gastos(db, sumarDias(hoy, -760), hoy);
-  const dup = duplicados(lista, hoy).filter((a) => !descartados.has(a.clave));
+  // Un gasto y un ingreso que forman una transferencia entre cuentas propias se avisan primero, una sola vez.
+  const tra = transferenciasPartidas(db, hoy).filter((a) => !descartados.has(a.clave)).map((t) => ({ tipo: 'transferencia' as const, ...t }));
+  const enTransferencia = new Set(tra.flatMap((t) => [t.salida.id, t.entrada.id]));
+  const dup = duplicados(lista, hoy).filter((a) => !descartados.has(a.clave) && !enTransferencia.has(a.primero.id) && !enTransferencia.has(a.segundo.id));
   const aum = aumentos(lista, hoy).filter((a) => !descartados.has(a.clave));
   // Un cargo ya avisado como duplicado o aumento no se repite como inusual.
-  const yaAvisados = new Set([...dup.flatMap((a) => [a.primero.id, a.segundo.id]), ...aum.map((a) => a.movimiento.id)]);
+  const yaAvisados = new Set([...enTransferencia,...dup.flatMap((a) => [a.primero.id, a.segundo.id]), ...aum.map((a) => a.movimiento.id)]);
   const inu = inusuales(db, hoy, yaAvisados).filter((a) => !descartados.has(a.clave));
-  const porFecha = (a: Aviso) => (a.tipo === 'duplicado' ? a.segundo.fecha : a.movimiento.fecha);
+  const porFecha = (a: Aviso) => (a.tipo === 'duplicado' ? a.segundo.fecha : a.tipo === 'transferencia' ? a.salida.fecha : a.movimiento.fecha);
   const desc = (x: Aviso, y: Aviso) => porFecha(y).localeCompare(porFecha(x));
-  return [...dup.sort(desc), ...aum.sort(desc), ...inu.sort(desc)];
+  return [...tra.sort(desc), ...dup.sort(desc), ...aum.sort(desc), ...inu.sort(desc)];
 }
 
 /** "Entendido" / "No es un duplicado": el aviso no vuelve a mostrarse (o no hasta la fecha indicada). */
 export function descartarAviso(db: BaseDatos, clave: string, hasta: FechaISO | null = null): void {
-  if (!/^(duplicado|aumento|inusual)\|/.test(clave)) throw new ErrorContable('Aviso desconocido');
+  if (!/^(duplicado|aumento|inusual|transferencia)\|/.test(clave)) throw new ErrorContable('Aviso desconocido');
   db.ejecutar('INSERT OR REPLACE INTO avisos_descartados(clave, hasta, descartado_en) VALUES (?,?,?)', [clave, hasta, new Date().toISOString()]);
   auditar(db, 'descartar_aviso', { clave, hasta });
 }

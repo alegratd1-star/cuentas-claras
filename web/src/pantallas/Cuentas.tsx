@@ -5,66 +5,70 @@ import { aCentavos, diaMes, dinero, dineroExacto } from '@/lib/formato';
 import type { Acciones } from '@/worker/base.worker';
 import { BOTON_2, Botones, CAMPO, Cargando, Hoja, Icono, MensajeError, Selector, Tarjeta } from '@/ui/comunes';
 import { HojaCotizaciones } from './HojaCotizaciones';
+import { NOMBRE_DOLAR } from '@/core/cotizaciones';
 import { HojaInstalar } from './HojaInstalar';
 import { almacenamientoPersistente, descargar, descargarCopia, estaInstalada } from '@/lib/cuidado';
 
-type Datos = ReturnType<Acciones['cuentas']>;
-type Cuenta = Datos['activas'][number];
+type Datos = ReturnType<Acciones['vistaCuentas']>;
+type Cuenta = Datos['cuentas'][number];
 
 const ICONO: Record<string, string> = { banco: '🏦', billetera: '📱', efectivo: '💵', tarjeta: '💳', inversion: '📈', prestamo: '🤝', deuda: '🤝' };
-const SUBTIPO: Record<string, string> = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', inversion: 'Inversión' };
+const SUBTIPO: Record<string, string> = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', inversion: 'Inversión', tarjeta: 'Tarjeta de crédito', prestamo: 'Préstamo', deuda: 'Deuda' };
+const TIPO_CUENTA: Record<string, string> = { caja_ahorro: 'Caja de ahorro', cuenta_corriente: 'Cuenta corriente' };
+const tipoDe = (c: Cuenta) => [SUBTIPO[c.subtipo ?? ''] ?? 'Cuenta', c.tipoCuenta ? TIPO_CUENTA[c.tipoCuenta] : null].filter(Boolean).join(' · ');
+const GRUPOS: { g: Cuenta['grupo']; titulo: string; vacio: string }[] = [
+  { g: 'disponible', titulo: 'Disponible', vacio: 'Bancos, billeteras y efectivo: la plata que podés usar.' },
+  { g: 'ahorros', titulo: 'Ahorros e inversiones', vacio: 'Plazo fijo, fondos o cuenta comitente: agregalos como “Inversión”. No cuentan como plata disponible.' },
+  { g: 'deudas', titulo: 'Deudas', vacio: 'Tarjetas de crédito y préstamos.' },
+];
 
 export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
   hoy: string; version: number; alAgregar: () => void; alReiniciar: () => void; alCambiar: (texto: string) => void;
 }) {
   const [datos, setDatos] = useState<Datos>();
+  const [viendo, setViendo] = useState<Cuenta>();
   const [editando, setEditando] = useState<Cuenta>();
   const [cuotas, setCuotas] = useState(false);
   const [dolar, setDolar] = useState(false);
   const [conciliando, setConciliando] = useState<Cuenta>();
-  const cargar = useCallback(() => pedir('cuentas', { hoy }).then(setDatos), [hoy]);
+  const cargar = useCallback(() => pedir('vistaCuentas', { hoy }).then(setDatos), [hoy]);
   useEffect(() => { cargar(); }, [cargar, version]);
 
   if (!datos) return <Cargando />;
-  const liquidas = datos.activas.filter((c) => c.tipo === 'activo');
-  const tarjetas = datos.activas.filter((c) => c.subtipo === 'tarjeta');
-  const prestamos = datos.activas.filter((c) => c.subtipo === 'prestamo' || c.subtipo === 'deuda');
+  const { cuentas, panel } = datos;
+  const tarjetas = cuentas.filter((c) => c.subtipo === 'tarjeta');
   const agregar = <button type="button" onClick={alAgregar} className="text-sm font-semibold text-positivo">＋ Agregar</button>;
-  const listo = (t: string) => { setEditando(undefined); setCuotas(false); setConciliando(undefined); alCambiar(t); };
+  const listo = (t: string) => { setEditando(undefined); setCuotas(false); setConciliando(undefined); setViendo(undefined); alCambiar(t); };
 
   return (
     <>
-      <Tarjeta titulo="Cuentas y billeteras" accion={agregar}>
-        {liquidas.length === 0 && <p className="text-sm text-tenue">Todavía no cargaste cuentas.</p>}
-        {liquidas.map((c) => <FilaCuenta key={c.id} c={c} detalle={(SUBTIPO[c.subtipo ?? ''] ?? '') + (c.moneda === 'USD' ? ' · en dólares' : '')} alTocar={() => setEditando(c)} />)}
-        {/* Un total por moneda: pesos y dólares nunca se suman entre sí. */}
-        {(['ARS', 'USD'] as const).filter((m) => liquidas.some((c) => c.moneda === m)).map((m) => (
-          <p key={m} className="num mt-2 flex justify-between border-t border-dashed border-linea pt-2 text-sm font-semibold">
-            <span>Total en {m === 'USD' ? 'dólares' : 'pesos'}</span><span>{dinero(liquidas.filter((c) => c.moneda === m).reduce((s, c) => s + c.saldo, 0), false, m)}</span>
-          </p>
-        ))}
-        <button type="button" onClick={() => setDolar(true)} className={`${BOTON_2} mt-3 w-full text-sm`}>💵 Dólar y cotizaciones</button>
-      </Tarjeta>
+      <PanelConsolidado panel={panel} alCotizar={() => setDolar(true)} />
 
-      <Tarjeta titulo="Tarjetas · deuda total" accion={agregar}>
-        {tarjetas.length === 0 && <p className="text-sm text-tenue">No cargaste tarjetas.</p>}
-        {tarjetas.map((c) => <FilaCuenta key={c.id} c={c} detalle={`Cierra el ${c.cierre_dia} · vence el ${c.vencimiento_dia}`} alTocar={() => setEditando(c)} />)}
-        {tarjetas.length > 0 && (
-          <button type="button" onClick={() => setCuotas(true)} className={`${BOTON_2} mt-2 w-full text-sm`}>Cargar cuotas que ya venías pagando</button>
-        )}
-      </Tarjeta>
-
-      {prestamos.length > 0 && (
-        <Tarjeta titulo="Préstamos y deudas">
-          {prestamos.map((c) => <FilaCuenta key={c.id} c={c} detalle="Lo que debés hoy" alTocar={() => setEditando(c)} />)}
-          <p className="mt-2 text-xs text-tenue">Las cuotas se pagan desde Registrar → Entre cuentas, eligiendo el préstamo como destino. Si la cuota incluye intereses, registralos aparte como gasto.</p>
-        </Tarjeta>
-      )}
+      {GRUPOS.map(({ g, titulo, vacio }) => {
+        const lista = cuentas.filter((c) => c.grupo === g);
+        return (
+          <Tarjeta key={g} titulo={titulo} accion={agregar}>
+            {lista.length === 0 && <p className="text-sm text-tenue">{vacio}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {lista.map((c) => <TarjetaDeCuenta key={c.id} c={c} hoy={hoy} alTocar={() => setViendo(c)} />)}
+            </div>
+            {g === 'disponible' && (
+              <button type="button" onClick={() => setDolar(true)} className={`${BOTON_2} mt-3 w-full text-sm`}>💵 Dólar y cotizaciones</button>
+            )}
+            {g === 'deudas' && tarjetas.length > 0 && (
+              <button type="button" onClick={() => setCuotas(true)} className={`${BOTON_2} mt-3 w-full text-sm`}>Cargar cuotas que ya venías pagando</button>
+            )}
+            {g === 'deudas' && lista.some((c) => c.subtipo === 'prestamo' || c.subtipo === 'deuda') && (
+              <p className="mt-2 text-xs text-tenue">Las cuotas de un préstamo se pagan desde Registrar → Entre cuentas, eligiendo el préstamo como destino. Si la cuota incluye intereses, registralos aparte como gasto.</p>
+            )}
+          </Tarjeta>
+        );
+      })}
 
       <button type="button" onClick={() => { location.hash = 'patrimonio'; }}
         className="my-3 flex w-full items-center gap-3 rounded-[18px] border border-linea bg-superficie px-4 py-3 text-left">
         <span className="text-lg">🏠</span>
-        <span className="flex-1"><span className="block font-semibold">Bienes y patrimonio</span><span className="block text-[12.5px] text-tenue">Casa, auto, inversiones: fuera del disponible</span></span>
+        <span className="flex-1"><span className="block font-semibold">Bienes y patrimonio</span><span className="block text-[12.5px] text-tenue">Casa, auto y otros bienes, además de estas cuentas</span></span>
         <span aria-hidden className="text-tenue">›</span>
       </button>
 
@@ -85,23 +89,112 @@ export function Cuentas({ hoy, version, alAgregar, alReiniciar, alCambiar }: {
 
       <TusDatos hoy={hoy} alCambiar={alCambiar} alReiniciar={alReiniciar} />
 
-      {editando && <HojaEditar hoy={hoy} cuenta={editando} otras={datos.activas.filter((c) => c.id !== editando.id && (c.tipo === 'activo' || c.tipo === 'pasivo') && c.moneda === editando.moneda)}
+      {viendo && <HojaHistorial hoy={hoy} cuenta={viendo} alCerrar={() => setViendo(undefined)}
+        alEditar={() => { setEditando(viendo); setViendo(undefined); }} alConciliar={() => { setConciliando(viendo); setViendo(undefined); }} />}
+      {editando && <HojaEditar hoy={hoy} cuenta={editando} otras={cuentas.filter((c) => c.id !== editando.id && c.moneda === editando.moneda)}
         alCerrar={() => setEditando(undefined)} alGuardar={listo} alConciliar={() => { setConciliando(editando); setEditando(undefined); }} />}
       {conciliando && <HojaConciliar hoy={hoy} cuenta={conciliando} alCerrar={() => setConciliando(undefined)} alGuardar={listo} />}
-      {dolar && <HojaCotizaciones hoy={hoy} alCerrar={() => setDolar(false)} alCambiar={alCambiar} />}
+      {dolar && <HojaCotizaciones hoy={hoy} alCerrar={() => { setDolar(false); cargar(); }} alCambiar={alCambiar} />}
       {cuotas && <HojaCuotasEnCurso hoy={hoy} tarjetas={tarjetas} alCerrar={() => setCuotas(false)} alGuardar={listo} />}
     </>
   );
 }
 
-function FilaCuenta({ c, detalle, alTocar }: { c: Cuenta; detalle: string; alTocar: () => void }) {
+/** Total consolidado. Pesos y dólares por separado; el total en pesos solo con una cotización cargada por vos. */
+function PanelConsolidado({ panel, alCotizar }: { panel: Datos['panel']; alCotizar: () => void }) {
+  const { pesos, dolares, hayDolares, cotizacion, netoEnPesos } = panel;
+  const usd = (n: number) => (hayDolares && n !== 0 ? <span className="block text-[12.5px] font-normal text-tenue">+ {dinero(n, false, 'USD')}</span> : null);
+  const fila = (texto: string, ars: number, dol: number, signo = '') => (
+    <div className="flex items-start justify-between gap-3 py-1.5">
+      <dt className="text-sm">{texto}</dt>
+      <dd className="num text-right text-sm font-semibold">{signo}{dinero(ars)}{usd(dol)}</dd>
+    </div>
+  );
   return (
-    <button type="button" onClick={alTocar} className="flex w-full items-center gap-3 border-b border-linea py-2.5 text-left last:border-0">
-      <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
-      <div className="min-w-0 flex-1"><p className="truncate font-semibold">{c.nombre}</p><p className="truncate text-[12.5px] text-tenue">{detalle}{c.conciliadaAl ? ` · ⚖️ conciliada al ${diaMes(c.conciliadaAl)}` : ''}</p></div>
-      <p className={`num font-semibold ${c.tipo === 'activo' && c.saldo < 0 ? 'text-alerta' : ''}`}>{dinero(c.saldo, false, c.moneda)}</p>
-      <span className="text-tenue" aria-hidden>›</span>
+    <section className="my-3 rounded-[18px] bg-tinta p-4 text-papel">
+      <p className="text-sm opacity-90">Tenés en tus cuentas</p>
+      <p className="num font-serif text-[34px] font-semibold leading-tight">{dinero(pesos.disponible)}</p>
+      {hayDolares && dolares.disponible !== 0 && <p className="num text-lg font-semibold">+ {dinero(dolares.disponible, false, 'USD')}</p>}
+      <p className="mt-1 text-[12.5px] opacity-90">Disponible en bancos, billeteras y efectivo. Para lo que te queda después de los vencimientos, mirá el disponible real en Inicio.</p>
+      <dl className="mt-3 rounded-xl bg-papel px-3 py-1 text-texto">
+        {fila('Ahorros e inversiones', pesos.ahorros, dolares.ahorros)}
+        {fila('Deudas', pesos.deudas, dolares.deudas, pesos.deudas ? '− ' : '')}
+        <div className="flex items-start justify-between gap-3 border-t border-dashed border-linea py-1.5">
+          <dt className="text-sm font-semibold">Neto (tenés − debés)</dt>
+          <dd className="num text-right text-sm font-semibold">{dinero(pesos.neto)}{usd(dolares.neto)}</dd>
+        </div>
+        {hayDolares && dolares.neto !== 0 && (
+          <p className="border-t border-linea py-1.5 text-[12.5px] text-tenue">
+            {netoEnPesos != null && cotizacion
+              ? <>Todo en pesos: <b className="num text-texto">{dinero(netoEnPesos)}</b>, con el dólar {NOMBRE_DOLAR[cotizacion.tipo]} que cargaste ({dinero(cotizacion.valor)} el {diaMes(cotizacion.fecha)}).</>
+              : <>Para ver todo en pesos, <button type="button" onClick={alCotizar} className="font-semibold text-positivo underline">cargá una cotización del dólar</button>.</>}
+          </p>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function TarjetaDeCuenta({ c, hoy, alTocar }: { c: Cuenta; hoy: string; alTocar: () => void }) {
+  const deuda = c.grupo === 'deudas';
+  const actualizada = !c.actualizada ? 'Sin movimientos todavía' : c.actualizada === hoy ? 'Actualizada hoy' : `Actualizada el ${diaMes(c.actualizada)}`;
+  return (
+    <button type="button" onClick={alTocar} aria-label={`${c.nombre}: ver movimientos`}
+      className="flex w-full flex-col rounded-2xl border border-linea bg-superficie p-3 text-left">
+      <span className="flex w-full items-center gap-2.5">
+        <Icono>{c.icono ?? ICONO[c.subtipo ?? ''] ?? '🏦'}</Icono>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold">{c.nombre}</span>
+          <span className="block truncate text-[12.5px] text-tenue">{c.subtipo === 'tarjeta' ? `Cierra el ${c.cierre_dia} · vence el ${c.vencimiento_dia}` : tipoDe(c)}</span>
+        </span>
+        <span className="rounded-md bg-suave px-1.5 py-0.5 text-[11px] font-semibold text-tenue">{c.moneda === 'USD' ? 'US$' : '$'} {c.moneda}</span>
+      </span>
+      <span className="mt-2 flex w-full items-end justify-between gap-2">
+        <span className="text-[12px] text-tenue">{deuda ? 'Lo que debés' : 'Saldo'}</span>
+        <span className={`num text-xl font-semibold ${!deuda && c.saldo < 0 ? 'text-alerta' : 'text-tinta'}`}>{dinero(c.saldo, false, c.moneda)}</span>
+      </span>
+      <span className="mt-1.5 flex w-full items-center justify-between gap-2 border-t border-linea pt-1.5 text-[12px] text-tenue">
+        <span>{actualizada}</span>
+        {c.conciliadaAl && <span>⚖️ conciliada al {diaMes(c.conciliadaAl)}</span>}
+      </span>
     </button>
+  );
+}
+
+/** Historial de una cuenta: cada movimiento con el saldo que quedó. Desde acá se concilia o se edita. */
+function HojaHistorial({ hoy, cuenta, alCerrar, alEditar, alConciliar }: { hoy: string; cuenta: Cuenta; alCerrar: () => void; alEditar: () => void; alConciliar: () => void }) {
+  const [filas, setFilas] = useState<ReturnType<Acciones['historialCuenta']>>();
+  useEffect(() => { pedir('historialCuenta', { cuentaId: cuenta.id, hoy }).then(setFilas); }, [cuenta.id, hoy]);
+  const deuda = cuenta.grupo === 'deudas';
+  const prestamo = cuenta.subtipo === 'prestamo' || cuenta.subtipo === 'deuda';
+  return (
+    <Hoja titulo={cuenta.nombre} alCerrar={alCerrar}>
+      <p className="-mt-2 mb-3 text-sm text-tenue">{tipoDe(cuenta)} · {deuda ? 'debés' : 'saldo'} <b className="num text-tinta">{dinero(cuenta.saldo, false, cuenta.moneda)}</b></p>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        {!prestamo && <button type="button" onClick={alConciliar} className={`${BOTON_2} text-sm`}>⚖️ Conciliar</button>}
+        <button type="button" onClick={alEditar} className={`${BOTON_2} text-sm ${prestamo ? 'col-span-2' : ''}`}>✏️ Editar</button>
+      </div>
+      {cuenta.subtipo === 'tarjeta' && <p className="mb-2 text-xs text-tenue">Movimientos hasta hoy. La deuda de arriba incluye además las cuotas que todavía no se facturaron.</p>}
+      {!filas ? <p className="animate-pulse text-sm text-tenue">Cargando…</p> : filas.length === 0 ? (
+        <p className="text-sm text-tenue">Todavía no hay movimientos en esta cuenta.</p>
+      ) : (
+        <ul className="mb-3">
+          {filas.map((f) => (
+            <li key={f.operacionId} className="flex items-start gap-3 border-b border-linea py-2 last:border-0">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{f.descripcion || f.detalle || 'Sin detalle'}</p>
+                <p className="truncate text-[12px] text-tenue">{diaMes(f.fecha)}{f.detalle && f.descripcion ? ` · ${f.detalle}` : ''}</p>
+              </div>
+              <div className="text-right">
+                <p className={`num text-sm font-semibold ${(deuda ? f.importe < 0 : f.importe > 0) ? 'text-positivo' : ''}`}>{dineroExacto(f.importe, true, cuenta.moneda)}</p>
+                <p className="num text-[12px] text-tenue">{deuda ? 'debés' : 'queda'} {dinero(f.saldoDespues, false, cuenta.moneda)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" onClick={alCerrar} className={`${BOTON_2} w-full`}>Cerrar</button>
+    </Hoja>
   );
 }
 
@@ -178,6 +271,7 @@ function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar, alConciliar }: { 
   const [nombre, setNombre] = useState(cuenta.nombre);
   const [cierre, setCierre] = useState(String(cuenta.cierre_dia ?? ''));
   const [vence, setVence] = useState(String(cuenta.vencimiento_dia ?? ''));
+  const [tipoCuenta, setTipoCuenta] = useState(cuenta.tipoCuenta);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   // Vencimientos pendientes que se pagan desde esta cuenta: al archivarla hay que elegir otra.
@@ -188,6 +282,7 @@ function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar, alConciliar }: { 
     setError(''); setGuardando(true);
     try {
       await pedir('editarCuenta', { id: cuenta.id, nombre, cierre_dia: esTarjeta ? Number(cierre) || 0 : null, vencimiento_dia: esTarjeta ? Number(vence) || 0 : null, hoy });
+      if (cuenta.subtipo === 'banco' && tipoCuenta !== cuenta.tipoCuenta) await pedir('guardarTipoCuenta', { id: cuenta.id, tipo: tipoCuenta });
       alGuardar('Cambios guardados');
     } catch (e) { setError((e as Error).message); setGuardando(false); }
   }
@@ -215,6 +310,14 @@ function HojaEditar({ hoy, cuenta, otras, alCerrar, alGuardar, alConciliar }: { 
       <label className="mb-3 block text-sm">Nombre
         <input className={`${CAMPO} mt-1`} value={nombre} onChange={(e) => setNombre(e.target.value)} />
       </label>
+      {cuenta.subtipo === 'banco' && (
+        <div role="radiogroup" aria-label="Tipo de cuenta" className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-suave p-1 text-[13px]">
+          {([[null, 'No sé / otra'], ['caja_ahorro', 'Caja de ahorro'], ['cuenta_corriente', 'Cuenta corriente']] as const).map(([t, texto]) => (
+            <button key={texto} type="button" role="radio" aria-checked={tipoCuenta === t} onClick={() => setTipoCuenta(t)}
+              className={`min-h-10 rounded-lg font-semibold ${tipoCuenta === t ? 'bg-superficie text-tinta shadow-sm' : 'text-tenue'}`}>{texto}</button>
+          ))}
+        </div>
+      )}
       {esTarjeta && (
         <>
           <div className="mb-1 grid grid-cols-2 gap-3">
