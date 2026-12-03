@@ -1,0 +1,9 @@
+# No subir a Vercel: certificados locales del servidor del celular, claves y archivos generados.
+.certs
+.env
+.env.*
+.next
+node_modules
+public/sqlite-wasm
+*.tsbuildinfo
+next-env.d.ts
