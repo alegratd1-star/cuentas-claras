@@ -2,3 +2,10 @@ node_modules/
 dist/
 .env
 .env.*
+
+# Copia generada de SQLite-WASM (ver web/scripts/copiar-sqlite.mjs)
+web/public/sqlite-wasm/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+web/.certs/

@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+/* Sistema visual aprobado en la Etapa 0 (ver PLAN-PRODUCTO.md §9). */
+@theme {
+  --color-tinta: #14342B;
+  --color-papel: #F7F4EE;
+  --color-superficie: #FFFFFF;
+  --color-positivo: #24775C; /* 5,4:1 sobre blanco (antes #2E8B6E, 4,2:1) */
+  --color-atencion: #8F5E0E; /* 5,0:1 sobre el fondo del aviso (antes #C98A1B, 2,6:1) */
+  --color-alerta: #B4443A;
+  --color-texto: #3B3F3C;
+  --color-tenue: #5E635F; /* 5,5:1 sobre los fondos suaves (antes #6E736F, 4,3:1) */
+  --color-linea: #E6E1D7;
+  --color-suave: #EEF3F0;
+  --color-atencion-suave: #FBF1DE;
+  --color-alerta-suave: #F7E3E0;
+  --font-sans: var(--fuente-inter), "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: var(--fuente-fraunces), "Fraunces", Georgia, "Times New Roman", serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-tinta: #CFE6DC;
+    --color-papel: #0F1A17;
+    --color-superficie: #17241F;
+    --color-positivo: #5CC29E;
+    --color-atencion: #E3AE4A;
+    --color-alerta: #E07A70;
+    --color-texto: #E4E8E5;
+    --color-tenue: #9AA59F;
+    --color-linea: #26352F;
+    --color-suave: #1D2E27;
+    --color-atencion-suave: #2E2616;
+    --color-alerta-suave: #33201D;
+  }
+}
+
+html, body { background: var(--color-papel); color: var(--color-texto); }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--color-atencion); outline-offset: 2px; }
+
+/*
+ * Respuesta al tocar: colores que cambian suave y un leve achique mientras se aprieta.
+ * Va para todos los botones de una vez, así el comportamiento es igual en toda la app.
+ * Con "reducir movimiento" activado en el teléfono no hay animación ni achique.
+ */
+@layer base {
+  button {
+    transition-property: color, background-color, border-color, opacity, transform, box-shadow, filter;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled):active { transform: scale(0.98); }
+  @media (hover: hover) {
+    button:not(:disabled):hover { filter: brightness(1.04); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+    button:not(:disabled):active { transform: none; }
+  }
+}
+
+/* Impresión / PDF: siempre en claro y sin fondo, aunque el teléfono esté en modo oscuro. */
+@media print {
+  @page { margin: 14mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  * { box-shadow: none !important; }
+}

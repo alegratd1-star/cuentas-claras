@@ -47,7 +47,7 @@ $('#correr').onclick = async () => {
       JSON.stringify(a.gastosMes_datos) === JSON.stringify(b.gastosMes_datos) && a.candidatos === b.candidatos;
     $('#estado').textContent = `Listo (${n} operaciones). Resultados idénticos entre motores: ${iguales ? 'sí' : 'NO'}.`;
     const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
-    window.__resultado = { n, iguales, sqlite: a, indexeddb: b, almacenamientoUsadoMB: est && +(est.usage / 1048576).toFixed(1) };
+    window.__resultado = { n, iguales, sqlite: a, indexeddb: b, almacenamientoUsadoMB: est && +(est.usage / 1048576).toFixed(1), navegador: navigator.userAgent };
     $('#out').textContent = JSON.stringify(window.__resultado, null, 1);
   } catch (err) {
     $('#estado').textContent = 'Error: ' + err.message;

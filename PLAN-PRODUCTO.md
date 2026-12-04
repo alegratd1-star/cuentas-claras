@@ -474,11 +474,23 @@ Mensual y anual (anual con descuento). **Recomendación:** validar disposición 
 - **Funciones:** libro de partida doble local; cuentas/billeteras; registro manual + por texto conversacional + dictado; categorías (base Cuentas Claras) y bandeja de revisión; tarjetas con cierre/vencimiento y **cuotas**; préstamos simples; vencimientos; panel con disponible real y proyección de cierre; perfil fiscal manual + semáforo de Monotributo con escalas versionadas; asistente básico (5–8 preguntas soportadas con citas); exportar Excel/PDF.
 - **Complejidad:** media. **Dependencias:** Etapa 0. **Costo:** USD 0 + IA de pruebas. **Riesgos:** modelo de cuotas mal resuelto; elección SQLite-WASM vs. IndexedDB.
 - **Terminada cuando:** un usuario de prueba carga 1 mes real (con datos ficticios equivalentes) en < 10 min/semana y el panel coincide al centavo con una planilla de control.
+- **Avance al 30/11/2026** (proyecto en `web/`, Next.js 16 + SQLite-WASM en un worker):
+  - Hecho: núcleo contable en `web/src/core/` (partida doble con control y deshacer, cuentas, gastos, ingresos, transferencias y pagos de tarjeta, compras en cuotas, resúmenes con cierre/vencimiento, vencimientos mensuales, saldo inicial, auditoría, disponible real). 15 pruebas automáticas pasan; el disponible real del ejemplo coincide al centavo con el prototipo ($ 320.050).
+  - Hecho: pantalla Inicio conectada a la base del dispositivo (disponible real con desglose, vencimientos, deuda de tarjetas, gastos del mes) y formulario para registrar un gasto. Probado en el navegador: los datos se conservan al recargar.
+  - Hecho (segundo tramo): alta de cuentas propias (banco, billetera, efectivo y tarjeta con el saldo del último resumen y los consumos desde el cierre, sin pedir claves ni números de tarjeta); registrar gasto, ingreso, movimiento entre cuentas o pago de tarjeta, y compra en cuotas; pantalla Movimientos (por día, buscador, anular); pantalla Vencimientos (agregar, pagar, quitar); pantalla Cuentas (saldos, deuda de tarjetas, empezar de cero); barra de navegación inferior. 20 pruebas automáticas pasan. Corregido: anular el pago de un vencimiento mensual duplicaba el del mes siguiente.
+  - Hecho (tercer tramo): cuotas de compras anteriores (solo las que faltan facturar, sin doble conteo); editar nombre y días de cierre/vencimiento, archivar y recuperar cuentas; registro por texto (intérprete propio, sin internet ni IA) y por voz (dictado del navegador; se avisa que en Chrome el audio pasa por Google); semáforo de Monotributo con tabla versionada de ARCA vigente desde el 1/08/2026 (leída de arca.gob.ar el 30/11/2026), cobros de "Ventas y cobros" de los últimos 12 meses; asistente de consultas con reglas fijas que muestra de dónde sale cada número y se niega a dar consejos de inversión; exportar movimientos a CSV para Excel; copia de seguridad y restauración de la base completa (valida el archivo y vuelve atrás si no sirve); aviso de "otra pestaña" con Web Locks (la pestaña en espera se activa sola). 39 pruebas automáticas pasan. Corregido: tras restaurar una copia, la app seguía usando la conexión cerrada.
+  - Hecho (cuarto tramo, cierre del alcance de la Etapa 1): app instalable (manifiesto, íconos propios, service worker para abrir sin conexión); bandeja de revisión (lo dictado, escrito o cargado en "Otros") y cambio de categoría desde Movimientos; préstamos y deudas; proyección de cierre de mes; resumen mensual imprimible / "Guardar como PDF"; esquema v2 con migraciones ordenadas; almacenamiento persistente y copia automática fuera del pool de SQLite con recuperación si la base aparece vacía. 48 pruebas automáticas pasan. Subido a GitHub (repositorio privado alegratd1-star/cuentas-claras).
+  - Incidente: en el navegador de vista previa la base apareció vacía dos veces sin causa reproducible (recargar y restaurar copias se probaron y conservan los datos). Por eso se agregó la copia automática con recuperación, probada borrando la base a mano.
+  - Pendiente: probar en Android y iPhone esta versión (instalación, uso sin conexión y persistencia; el navegador de vista previa no permite registrar el service worker), prueba de aceptación "1 mes real en < 10 min/semana", tablas de Monotributo futuras cuando ARCA las publique.
 
 ### Etapa 2 — Documentos y conciliación
 - **Funciones:** foto de ticket, factura con QR de ARCA, resumen de tarjeta PDF, comprobante de transferencia; motor de conciliación con bandeja de sugerencias; importadores CSV (Mis Comprobantes, Mercado Pago, 2–3 bancos).
 - **Complejidad:** alta. **Costo:** IA ≈ medido. **Riesgos:** variedad de formatos de resumen; calidad de fotos.
 - **Terminada cuando:** sobre un set de 100 documentos de prueba, ≥ 90 % de campos clave correctos y **0 gastos duplicados** tras conciliar.
+- **Avance al 30/11/2026:**
+  - Hecho (sin servicios pagos): importar movimientos desde CSV de cualquier banco o billetera (detecta separador, encabezado y columnas, incluido débito/crédito separados, y deja corregirlas; lee fechas e importes en formatos comunes y archivos en Windows-1252); conciliación antes de grabar (mismo importe y ±3 días contra lo ya cargado en esa cuenta, repetidos dentro del archivo, pagos de tarjeta apartados para no contarlos dos veces); todo lo importado pasa por la bandeja de revisión. Lectura del QR de facturas electrónicas de ARCA desde una foto (lector del navegador o jsQR, Apache-2.0), con aviso si ya hay un gasto igual en fechas cercanas y notas de crédito como devolución. 58 pruebas automáticas.
+  - Sin verificar todavía: lectura de un QR real impreso (la interpretación del contenido está probada con datos armados según el formato publicado; falta una factura real); formatos reales de bancos y de Mercado Pago (no se asumió ninguno: falta probar con archivos reales).
+  - Pendiente y con costo (requiere aprobación): lectura de fotos de tickets y de resúmenes de tarjeta en PDF con IA. Importador específico de "Mis Comprobantes" de ARCA cuando haya un archivo de ejemplo.
 
 ### Etapa 3 — Integraciones (según disponibilidad real)
 - **Funciones:** ARCA en homologación (constatación WSCDCV1, padrón/constancia si el alcance lo permite); Mercado Pago por OAuth si la documentación lo habilita para cuentas personales; seguimiento del SFA del BCRA.
@@ -548,6 +560,17 @@ Orden recomendado: núcleo + cuotas + Monotributo manual (Etapa 1) → comproban
 - Nombre: **Cuentas Claras** (versión inteligente del producto existente).
 - Público inicial: **monotributistas y dueños de negocio**.
 - Carpeta del proyecto: `C:\Users\User\Documents\contador-personal`.
+- Alcance del producto principal (01/12/2026): **aprobado el grupo A** del benchmark ampliado (`evidencias/BENCHMARK-AMPLIADO.md`):
+  - A1 · Proyección diaria del saldo.
+  - A2 · Calendario financiero.
+  - A3 · Aumentos, cargos inusuales y duplicados.
+  - A4 · Patrimonio en pesos y dólares.
+  - A5 · Plan de deudas.
+  - A6 · Gastos anuales y fondo de emergencia.
+  - A7 · ¿Me conviene en cuotas?
+  - A8 · Conciliar y dividir.
+  
+  Plan de implementación en `PLAN-GRUPO-A.md`, integrado con las correcciones de `AUDITORIA.md`.
 - Base local: **sí** a la prueba técnica SQLite-WASM vs. IndexedDB al inicio de la Etapa 1. **Hecha el 27/11/2026: se recomienda SQLite-WASM (OPFS, opfs-sahpool, en un worker).** Ver `DECISION-BASE-LOCAL.md`. Falta confirmarla en iPhone y Android.
 - Sigue abierto: enlace de Buffolio.
 
